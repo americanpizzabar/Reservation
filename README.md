@@ -68,6 +68,16 @@ npm run build        # 本番ビルド（TURSO_DATABASE_URL があればマイ�
 
 ---
 
+## Vercel へのデプロイ
+
+- GitHub 連携済みのプロジェクトでは、プッシュするだけで自動デプロイされます（`vercel.json` でフレームワーク＝Next.js、関数リージョン＝東京 `hnd1`、Cron を指定済み）
+- **公開範囲**：プロジェクトの *Settings → Deployment Protection* で「Vercel Authentication」が有効だと、`*.vercel.app` のURLは Vercel にログインしたチームメンバーしか閲覧できません。
+  一般公開するには無効にするか、独自ドメイン（*Settings → Domains*）を割り当ててください
+- **本番ブランチ**：*Settings → Git* の Production Branch へマージしたコミットが本番URLに反映されます（それ以外のブランチはプレビューURL）
+- 環境変数を追加・変更したら再デプロイ（*Deployments → Redeploy*）で反映されます
+- 関数の実行時間は Fluid compute の既定値（`vercel.json` の `"fluid": true`）を使います。ルートごとに `maxDuration` を変えると
+  Vercel では別々の関数に分割されるため、デモモード（関数インスタンス内の SQLite）では予約データを共有できなくなります。設定は統一してください
+
 ## 本番運用のセットアップ
 
 `.env.example` に全項目と説明があります。Vercel の **Project Settings → Environment Variables** に設定し、再デプロイしてください。

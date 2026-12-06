@@ -6,8 +6,6 @@ import { getPropertyBySlug } from "@/lib/properties";
 import { readToken } from "@/lib/signing";
 import { ALLOWED_IMAGE_TYPES, MAX_PASSPORT_BYTES, headObject } from "@/lib/storage";
 
-export const maxDuration = 30;
-
 const guestSchema = z.object({
   fullName: z.string().trim().min(1).max(100),
   email: z.union([z.email().max(200), z.literal("")]).optional(),

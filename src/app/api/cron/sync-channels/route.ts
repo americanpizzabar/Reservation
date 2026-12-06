@@ -4,8 +4,6 @@ import { syncAllProperties } from "@/lib/channel-sync/service";
 import { env, isDemoMode } from "@/lib/env";
 import { safeEqual } from "@/lib/ids";
 
-export const maxDuration = 60;
-
 /**
  * GET|POST /api/cron/sync-channels
  * Vercel Cron（Authorization: Bearer $CRON_SECRET）または外部スケジューラから実行

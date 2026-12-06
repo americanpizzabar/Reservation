@@ -8,8 +8,6 @@ import { writeSyncLog } from "@/lib/channel-sync/service";
 import { env } from "@/lib/env";
 import { getStripe } from "@/lib/stripe";
 
-export const maxDuration = 30;
-
 /**
  * POST /api/webhooks/stripe
  * 署名検証 → 決済成功で予約確定（stripe_payment_intent_id のユニーク制約＋状態遷移の条件付き更新で冪等）

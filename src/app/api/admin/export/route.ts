@@ -8,8 +8,6 @@ import { writeSyncLog } from "@/lib/channel-sync/service";
 import { addDays, firstOfMonth, isISODate, lastOfMonth, todayInTokyo } from "@/lib/dates";
 import { getPaymentFinancials } from "@/lib/stripe";
 
-export const maxDuration = 60;
-
 /**
  * GET /api/admin/export?from=YYYY-MM-DD&to=YYYY-MM-DD&basis=checkin|paid&format=standard|freee&property=ID
  * 会計用CSV（UTF-8 BOM付き）

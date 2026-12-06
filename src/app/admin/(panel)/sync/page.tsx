@@ -11,7 +11,6 @@ import { getSiteUrl } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "同期モニター" };
-export const maxDuration = 60;
 
 const TYPE_LABEL: Record<string, string> = {
   rates: "価格同期",
