@@ -7,8 +7,41 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
 import type { Database } from "@/db/client";
-import { bootstrapAdminCredentials } from "@/lib/env";
+import { bootstrapAdminCredentials, getSiteUrl } from "@/lib/env";
 import { signingSecret } from "@/lib/signing";
+
+/**
+ * 認証のベースURL：リクエストのホストが許可リストに含まれる場合はそのホストを使う
+ * （Vercel の本番ドメイン・プレビューURL・独自ドメインのいずれからでもログインできるように）
+ * 独自ドメインは NEXT_PUBLIC_SITE_URL、追加のホストは AUTH_ALLOWED_HOSTS（カンマ区切り）で指定
+ */
+function authBaseURL() {
+  const hosts = new Set<string>();
+  const add = (value: string | undefined) => {
+    const v = value?.trim();
+    if (!v) return;
+    try {
+      hosts.add(new URL(v.includes("://") ? v : `https://${v}`).host);
+    } catch {
+      // 無効な値は無視
+    }
+  };
+  add(getSiteUrl());
+  add(process.env.BETTER_AUTH_URL);
+  add(process.env.VERCEL_URL);
+  add(process.env.VERCEL_BRANCH_URL);
+  add(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  for (const h of (process.env.AUTH_ALLOWED_HOSTS ?? "").split(",")) add(h);
+  if (!process.env.VERCEL) {
+    hosts.add("localhost:*");
+    hosts.add("127.0.0.1:*");
+  }
+  return {
+    allowedHosts: [...hosts],
+    fallback: getSiteUrl(),
+    protocol: process.env.VERCEL ? ("https" as const) : ("auto" as const),
+  };
+}
 
 /**
  * 管理画面の認証（Better Auth / メール＋パスワード）
@@ -18,6 +51,7 @@ import { signingSecret } from "@/lib/signing";
 function createAuth(db: Database) {
   return betterAuth({
     appName: "LUMINA Admin",
+    baseURL: authBaseURL(),
     secret: signingSecret(),
     database: drizzleAdapter(db, {
       provider: "sqlite",
