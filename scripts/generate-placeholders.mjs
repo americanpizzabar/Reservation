@@ -112,7 +112,7 @@ files["fuji-night.svg"] = svg(
     rad("halo", [[0, "#D4A373", 0.55], [1, "#D4A373", 0]]) +
     blur("b8", 8) + blur("b30", 30) + grain,
   `<rect width="${W}" height="${H}" fill="url(#sky)"/>${stars(42, 320, 560)}
-  <circle cx="1290" cy="170" r="26" fill="#f4f1e8" opacity="0.92"/><circle cx="1290" cy="170" r="70" fill="#f4f1e8" opacity="0.08" filter="url(#b30)"/>
+  <circle cx="1290" cy="170" r="13" fill="#f4f1e8" opacity="0.95"/><circle cx="1290" cy="170" r="48" fill="#f4f1e8" opacity="0.07" filter="url(#b30)"/>
   <path d="${FUJI}" fill="url(#mtn)"/><path d="${SNOW}" fill="url(#snow)" opacity="0.8"/>
   ${treeLine(11, 830, "#07090c", 32, 60, 140)}
   <ellipse cx="800" cy="790" rx="420" ry="90" fill="url(#halo)" filter="url(#b30)"/>

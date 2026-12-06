@@ -33,7 +33,7 @@ export type SeedProperty = {
   addons: SeedAddon[];
 };
 
-const FUJI_HOUSE_RULES_JA = `チェックイン 15:00〜20:00／チェックアウト 11:00
+const FUJI_HOUSE_RULES_JA = `最終チェックインは20:00です
 最大宿泊人数は8名（乳幼児を含む）です
 室内は全面禁煙です（屋外の指定場所のみ喫煙可）
 22:00以降の屋外での会話・BBQはお控えください
@@ -41,7 +41,7 @@ const FUJI_HOUSE_RULES_JA = `チェックイン 15:00〜20:00／チェックア�
 ペットの同伴はご遠慮ください
 ゴミは分別のうえ、指定の場所にお出しください`;
 
-const FUJI_HOUSE_RULES_EN = `Check-in 15:00–20:00 / Check-out 11:00
+const FUJI_HOUSE_RULES_EN = `Latest check-in is 20:00
 Maximum 8 guests (including infants)
 No smoking indoors (designated outdoor area only)
 Please keep outdoor areas quiet after 22:00 (no BBQ after 22:00)
@@ -248,8 +248,8 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       amenities: ["sauna", "wifi", "kitchen", "fireplace", "parking", "washer", "floor_heating", "self_checkin"],
       featureTagsJa: ["森のヴィラ", "プライベートサウナ", "星空デッキ", "薪ストーブ"],
       featureTagsEn: ["Forest villa", "Private sauna", "Stargazing deck", "Wood stove"],
-      houseRulesJa: "チェックイン 15:00〜19:00／チェックアウト 10:00\n最大宿泊人数は6名です\n室内は全面禁煙です\nサウナのご利用は22:00までです",
-      houseRulesEn: "Check-in 15:00–19:00 / Check-out 10:00\nMaximum 6 guests\nNo smoking indoors\nSauna available until 22:00",
+      houseRulesJa: "最終チェックインは19:00です\n最大宿泊人数は6名です\n室内は全面禁煙です\nサウナのご利用は22:00までです",
+      houseRulesEn: "Latest check-in is 19:00\nMaximum 6 guests\nNo smoking indoors\nSauna available until 22:00",
       checkinGuideJa: "チェックイン当日にこのページへ暗証番号が表示されます。",
       checkinGuideEn: "Your door PIN appears on this page on your arrival day.",
       accessJa: "中央自動車道「諏訪南IC」より車で約20分（サンプル）。",

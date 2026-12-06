@@ -1,0 +1,68 @@
+import type { Metadata, Viewport } from "next";
+import { notFound } from "next/navigation";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
+import type { CSSProperties } from "react";
+import { fontVariables } from "@/app/fonts";
+import { CurrencyProvider } from "@/components/site/currency";
+import { DemoBanner } from "@/components/site/demo-banner";
+import { SiteFooter } from "@/components/site/footer";
+import { SiteHeader } from "@/components/site/header";
+import { routing } from "@/i18n/routing";
+import { getSiteUrl, isDemoMode } from "@/lib/env";
+import { listPublishedProperties } from "@/lib/properties";
+import "../globals.css";
+
+export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: "meta" });
+  const demo = isDemoMode();
+  return {
+    metadataBase: new URL(getSiteUrl()),
+    title: { default: t("title"), template: `%s | ${t("siteName")}` },
+    description: t("description"),
+    applicationName: t("siteName"),
+    openGraph: {
+      type: "website",
+      siteName: t("siteName"),
+      title: t("title"),
+      description: t("description"),
+      locale: locale === "ja" ? "ja_JP" : "en_US",
+      images: [{ url: "/placeholders/og.svg", width: 1600, height: 1000 }],
+    },
+    twitter: { card: "summary_large_image", title: t("title"), description: t("description") },
+    // デモ環境は検索エンジンにインデックスさせない
+    robots: demo ? { index: false, follow: false } : { index: true, follow: true },
+    formatDetection: { telephone: false },
+  };
+}
+
+export const viewport: Viewport = {
+  themeColor: "#0a0a0a",
+  colorScheme: "dark",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function LocaleLayout({ children, params }: LayoutProps<"/[locale]">) {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  setRequestLocale(locale);
+  const demo = isDemoMode();
+  const villas = await listPublishedProperties();
+
+  return (
+    <html lang={locale} className={fontVariables} suppressHydrationWarning>
+      <body style={{ "--banner-h": demo ? "32px" : "0px" } as CSSProperties}>
+        <NextIntlClientProvider>
+          <CurrencyProvider>
+            {demo ? <DemoBanner /> : null}
+            <SiteHeader villas={villas.map((v) => ({ slug: v.slug, name: v.name }))} />
+            <div className="min-h-[70vh]">{children}</div>
+            <SiteFooter villas={villas} />
+          </CurrencyProvider>
+        </NextIntlClientProvider>
+      </body>
+    </html>
+  );
+}

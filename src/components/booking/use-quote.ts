@@ -1,0 +1,80 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { PriceBreakdown, StayValidationError } from "@/lib/pricing";
+
+export type QuoteRequest = {
+  slug: string;
+  checkIn: string | null;
+  checkOut: string | null;
+  adults: number;
+  children: number;
+  purpose: "stay" | "studio" | "showroom";
+  addons: { addonId: string; quantity: number }[];
+};
+
+export type QuoteResponse = {
+  ok: boolean;
+  error: StayValidationError | null;
+  breakdown: PriceBreakdown;
+  quoteToken: string;
+  airbnbComparableTotal: number;
+  directSavings: number;
+};
+
+/** 日程・人数・オプションの変更に追従して見積りを取得 */
+export function useQuote(req: QuoteRequest) {
+  const [data, setData] = useState<QuoteResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const key = JSON.stringify(req);
+
+  useEffect(() => {
+    const r = JSON.parse(key) as QuoteRequest;
+    if (!r.checkIn || !r.checkOut) {
+      setData(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      setFailed(false);
+      try {
+        const res = await fetch("/api/bookings/quote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(r),
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        setData((await res.json()) as QuoteResponse);
+      } catch (error) {
+        if ((error as Error).name !== "AbortError") setFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 220);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [key]);
+
+  return { data, loading, failed };
+}
+
+/** 検証エラーを翻訳キー＋パラメータに変換 */
+export function errorMessageArgs(error: StayValidationError): [string, Record<string, number>] {
+  switch (error.code) {
+    case "min_nights":
+      return ["min_nights", { minNights: error.minNights }];
+    case "max_guests":
+      return ["max_guests", { maxGuests: error.maxGuests }];
+    case "too_far":
+      return ["too_far", { maxDays: error.maxDays }];
+    case "too_long":
+      return ["too_long", { maxNights: error.maxNights }];
+    default:
+      return [error.code, {}];
+  }
+}

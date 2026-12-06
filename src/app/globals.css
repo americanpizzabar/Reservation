@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+/* -------------------------------------------------------------------------- */
+/* LUMINA デザイントークン（ダーク・ラグジュアリー）                              */
+/* -------------------------------------------------------------------------- */
+@theme {
+  --color-ink-950: #0a0a0a;
+  --color-ink-900: #0e0e0e;
+  --color-ink-850: #121212;
+  --color-ink-800: #141414;
+  --color-ink-750: #1a1a1a;
+  --color-ink-700: #222222;
+  --color-ink-600: #2e2e2e;
+  --color-paper: #f5f5f5;
+  --color-mist: #a1a1aa;
+  --color-fog: #71717a;
+  --color-amber: #d4a373;
+  --color-amber-light: #e7c39b;
+  --color-amber-dark: #b8875a;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+  --color-danger: #f08c8c;
+  --color-success: #9fd8b0;
+
+  --font-display: var(--font-cormorant), var(--font-noto-serif-jp), "Hiragino Mincho ProN", serif;
+  --font-caps: var(--font-cinzel), var(--font-cormorant), serif;
+  --font-sans: var(--font-inter), var(--font-noto-sans-jp), "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --font-serif-jp: var(--font-noto-serif-jp), "Hiragino Mincho ProN", serif;
+
+  --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
+  --tracking-luxe: 0.32em;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-ink-950 text-paper font-sans antialiased;
+    font-feature-settings: "palt" 1;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: rgb(212 163 115 / 0.35);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 1px solid var(--color-amber);
+    outline-offset: 3px;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .eyebrow {
+    @apply font-caps text-[0.68rem] uppercase tracking-[0.42em] text-amber;
+  }
+  .display {
+    @apply font-display font-light tracking-wide;
+  }
+  .price {
+    @apply tabular-nums tracking-tight;
+  }
+  .hairline {
+    @apply border-line;
+  }
+  .glass {
+    background: linear-gradient(180deg, rgb(20 20 20 / 0.72), rgb(10 10 10 / 0.82));
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+  /* 日本語の文節単位での改行（対応ブラウザのみ） */
+  .jp-phrase {
+    word-break: auto-phrase;
+    text-wrap: balance;
+  }
+  .prose-luxe {
+    @apply text-[0.95rem] leading-8 text-mist;
+  }
+  .prose-luxe p + p {
+    @apply mt-4;
+  }
+  .gold-rule {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgb(212 163 115 / 0.7), transparent);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}
+
+@keyframes scrollcue {
+  0% {
+    transform: translateY(-100%);
+  }
+  60%,
+  100% {
+    transform: translateY(220%);
+  }
+}

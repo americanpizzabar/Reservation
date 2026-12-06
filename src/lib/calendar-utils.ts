@@ -1,0 +1,61 @@
+/** カレンダーUI用の日付ユーティリティ（クライアント・サーバー共用） */
+export function addDaysISO(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function nightsBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+export function monthStart(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+
+export function addMonthsISO(iso: string, months: number): string {
+  const d = new Date(`${monthStart(iso)}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+export function monthEnd(iso: string): string {
+  return addDaysISO(addMonthsISO(iso, 1), -1);
+}
+
+/** 月のカレンダーグリッド（日曜始まり、前月分は null） */
+export function monthGrid(iso: string): (string | null)[] {
+  const start = monthStart(iso);
+  const first = new Date(`${start}T00:00:00Z`).getUTCDay();
+  const days = nightsBetween(start, addMonthsISO(start, 1));
+  const cells: (string | null)[] = Array.from({ length: first }, () => null);
+  for (let i = 0; i < days; i++) cells.push(addDaysISO(start, i));
+  return cells;
+}
+
+export function formatMonthTitle(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", { year: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(`${iso}T00:00:00Z`),
+  );
+}
+
+export function formatShortDate(iso: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", {
+    month: "short",
+    day: "numeric",
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+export function compactYen(amount: number, locale: string): string {
+  if (locale === "ja") {
+    if (amount >= 10_000) {
+      const man = amount / 10_000;
+      return `¥${man >= 100 ? Math.round(man) : (Math.round(man * 10) / 10).toString()}万`;
+    }
+    return `¥${amount.toLocaleString("ja-JP")}`;
+  }
+  if (amount >= 1000) return `¥${Math.round(amount / 1000)}k`;
+  return `¥${amount}`;
+}

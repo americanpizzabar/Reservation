@@ -289,6 +289,9 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   }
 }
 
+/** 在庫競合で自動キャンセルした予約の取消理由（完了画面の表示判定にも使用） */
+export const CONFLICT_CANCELLATION_REASON = "在庫競合による自動キャンセル（全額返金）";
+
 export type ConfirmOutcome =
   | { status: "confirmed"; booking: Booking }
   | { status: "already_confirmed"; booking: Booking }
@@ -381,7 +384,7 @@ export async function confirmBookingPayment(
       .set({
         status: "cancelled",
         cancelledAt: now,
-        cancellationReason: "在庫競合による自動キャンセル（全額返金）",
+        cancellationReason: CONFLICT_CANCELLATION_REASON,
         refundAmount: refunded,
         paymentStatus: refunded >= booking.grandTotal ? "refunded" : "paid",
       })
