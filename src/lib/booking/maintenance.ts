@@ -1,0 +1,80 @@
+import "server-only";
+import { and, eq, inArray, isNotNull, lt } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { bookingGuests, bookings } from "@/db/schema";
+import { releaseExpiredHolds, writeSyncLog } from "@/lib/channel-sync/service";
+import { addDays, todayInTokyo } from "@/lib/dates";
+import { isR2Enabled } from "@/lib/env";
+import { deleteObject } from "@/lib/storage";
+import { getStripe } from "@/lib/stripe";
+
+/** 法定保管期間（3年）経過後の宿泊者名簿画像を自動削除 */
+export const REGISTRY_RETENTION_DAYS = 365 * 3 + 1;
+
+export async function runMaintenance() {
+  const db = await getDb();
+  const released = await releaseExpiredHolds();
+
+  // 期限切れの未決済 PaymentIntent をキャンセル（遅延決済の防止）
+  const stripe = getStripe();
+  let cancelledIntents = 0;
+  if (stripe) {
+    const stale = await db
+      .select({ id: bookings.id, pi: bookings.stripePaymentIntentId })
+      .from(bookings)
+      .where(and(eq(bookings.status, "expired"), eq(bookings.paymentStatus, "unpaid"), isNotNull(bookings.stripePaymentIntentId)))
+      .limit(50);
+    for (const b of stale) {
+      try {
+        const pi = await stripe.paymentIntents.retrieve(b.pi!);
+        if (["requires_payment_method", "requires_confirmation", "requires_action"].includes(pi.status)) {
+          await stripe.paymentIntents.cancel(b.pi!);
+          cancelledIntents++;
+        }
+      } catch {
+        /* noop */
+      }
+    }
+  }
+
+  // パスポート画像の削除（保管期限切れ・未成立予約）
+  let deletedImages = 0;
+  if (isR2Enabled()) {
+    const cutoff = addDays(todayInTokyo(), -REGISTRY_RETENTION_DAYS);
+    const expiredBookings = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(lt(bookings.checkOut, cutoff));
+    const abandoned = await db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(and(eq(bookings.status, "expired"), lt(bookings.createdAt, new Date(Date.now() - 86_400_000))));
+    const ids = [...expiredBookings, ...abandoned].map((b) => b.id);
+    if (ids.length) {
+      const guests = await db
+        .select({ id: bookingGuests.id, key: bookingGuests.passportImageR2Key })
+        .from(bookingGuests)
+        .where(and(inArray(bookingGuests.bookingId, ids), isNotNull(bookingGuests.passportImageR2Key)));
+      for (const g of guests) {
+        try {
+          await deleteObject("private", g.key!);
+          await db.update(bookingGuests).set({ passportImageR2Key: null }).where(eq(bookingGuests.id, g.id));
+          deletedImages++;
+        } catch (error) {
+          console.error("[maintenance] delete failed", error);
+        }
+      }
+    }
+  }
+
+  if (released || cancelledIntents || deletedImages) {
+    await writeSyncLog({
+      propertyId: null,
+      provider: "system",
+      syncType: "maintenance",
+      status: "success",
+      message: `仮ロック解放 ${released}件 / 未決済PaymentIntent取消 ${cancelledIntents}件 / 保管期限切れ画像削除 ${deletedImages}件`,
+    });
+  }
+  return { released, cancelledIntents, deletedImages };
+}

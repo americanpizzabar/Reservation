@@ -1,0 +1,277 @@
+/**
+ * 料金計算エンジン（純粋関数）
+ *
+ * 自社提示総額 = Σ Round(BasePrice(d) × RateMultiplier) + 清掃費 + オプション料金 + 諸税
+ *   - override_price（手動上書き）が設定された日は最優先でその金額を採用（掛け率は適用しない）
+ *   - Airbnb等から同期した synced_price があれば BasePrice として採用
+ *   - キャッシュが無い／期限切れの日は曜日別デフォルト単価（平日・週末/祝前日）を BasePrice とする
+ */
+import { diffDays, eachNight, type ISODate } from "./dates";
+import { isPeakNight } from "./holidays";
+
+export const CONSUMPTION_TAX_RATE = 0.1;
+
+export type PriceSource = "override" | "synced" | "fallback";
+
+export type PricingSettings = {
+  directRateMultiplier: number;
+  fallbackWeekdayPrice: number;
+  fallbackWeekendPrice: number;
+  baseCleaningFee: number;
+  syncedCleaningFee: number | null;
+  lodgingTaxPerPersonNight: number;
+  consumptionTaxMode: "inclusive" | "exclusive";
+};
+
+export type NightRateInput = {
+  date: ISODate;
+  syncedPrice: number | null;
+  overridePrice: number | null;
+};
+
+export type NightPrice = {
+  date: ISODate;
+  /** 掛け率適用前の基準単価（Airbnb価格・上書き価格・デフォルト単価） */
+  basePrice: number;
+  /** 自社サイトでの販売単価 */
+  price: number;
+  source: PriceSource;
+};
+
+export type AddonDefinition = {
+  id: string;
+  nameJa: string;
+  nameEn: string;
+  price: number;
+  pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit";
+  maxQuantity: number;
+  isActive: boolean;
+};
+
+export type AddonSelection = { addonId: string; quantity: number };
+
+export type PricedAddon = {
+  addonId: string;
+  nameJa: string;
+  nameEn: string;
+  pricingType: AddonDefinition["pricingType"];
+  unitPrice: number;
+  quantity: number;
+  total: number;
+};
+
+export type PriceBreakdown = {
+  nights: NightPrice[];
+  nightsCount: number;
+  accommodationTotal: number;
+  /** 掛け率適用前（Airbnb同額）の宿泊費合計：直接予約の割引額表示に使用 */
+  accommodationBaseTotal: number;
+  cleaningFee: number;
+  addons: PricedAddon[];
+  addonsTotal: number;
+  lodgingTax: number;
+  consumptionTaxExclusive: number;
+  taxTotal: number;
+  grandTotal: number;
+  consumptionTaxIncluded: number;
+  multiplier: number;
+  guests: number;
+};
+
+/** 掛け率は小数誤差を避けるため万分率（basis points）で整数計算する */
+export function applyMultiplier(base: number, multiplier: number): number {
+  const bp = Math.round(multiplier * 10_000);
+  return Math.round((base * bp) / 10_000);
+}
+
+export function fallbackBasePrice(settings: PricingSettings, date: ISODate): number {
+  return isPeakNight(date) ? settings.fallbackWeekendPrice : settings.fallbackWeekdayPrice;
+}
+
+export function priceForNight(settings: PricingSettings, date: ISODate, row?: NightRateInput | null): NightPrice {
+  if (row?.overridePrice != null) {
+    return { date, basePrice: row.overridePrice, price: row.overridePrice, source: "override" };
+  }
+  if (row?.syncedPrice != null) {
+    return {
+      date,
+      basePrice: row.syncedPrice,
+      price: applyMultiplier(row.syncedPrice, settings.directRateMultiplier),
+      source: "synced",
+    };
+  }
+  const base = fallbackBasePrice(settings, date);
+  return { date, basePrice: base, price: applyMultiplier(base, settings.directRateMultiplier), source: "fallback" };
+}
+
+export function effectiveCleaningFee(settings: PricingSettings): number {
+  return settings.syncedCleaningFee ?? settings.baseCleaningFee;
+}
+
+export function priceAddons(
+  definitions: AddonDefinition[],
+  selections: AddonSelection[],
+  context: { nights: number; guests: number },
+): PricedAddon[] {
+  const byId = new Map(definitions.map((d) => [d.id, d]));
+  const result: PricedAddon[] = [];
+  for (const sel of selections) {
+    const def = byId.get(sel.addonId);
+    if (!def || !def.isActive) continue;
+    const quantity = Math.max(1, Math.min(def.maxQuantity, Math.floor(sel.quantity || 1)));
+    let total: number;
+    switch (def.pricingType) {
+      case "per_night":
+        total = def.price * context.nights * quantity;
+        break;
+      case "per_guest":
+        total = def.price * context.guests * quantity;
+        break;
+      case "per_unit":
+      case "per_stay":
+      default:
+        total = def.price * quantity;
+    }
+    result.push({
+      addonId: def.id,
+      nameJa: def.nameJa,
+      nameEn: def.nameEn,
+      pricingType: def.pricingType,
+      unitPrice: def.price,
+      quantity,
+      total,
+    });
+  }
+  return result;
+}
+
+export function computeBreakdown(input: {
+  settings: PricingSettings;
+  checkIn: ISODate;
+  checkOut: ISODate;
+  adults: number;
+  children: number;
+  rows: Map<ISODate, NightRateInput> | NightRateInput[];
+  addonDefinitions?: AddonDefinition[];
+  addonSelections?: AddonSelection[];
+}): PriceBreakdown {
+  const { settings, checkIn, checkOut } = input;
+  const rowMap =
+    input.rows instanceof Map ? input.rows : new Map(input.rows.map((r) => [r.date, r] as [ISODate, NightRateInput]));
+  const nightDates = eachNight(checkIn, checkOut);
+  const nights = nightDates.map((d) => priceForNight(settings, d, rowMap.get(d)));
+  const guests = input.adults + input.children;
+
+  const accommodationTotal = nights.reduce((s, n) => s + n.price, 0);
+  const accommodationBaseTotal = nights.reduce(
+    (s, n) => s + (n.source === "override" ? n.price : n.basePrice),
+    0,
+  );
+  const cleaningFee = nightDates.length > 0 ? effectiveCleaningFee(settings) : 0;
+  const addons = priceAddons(input.addonDefinitions ?? [], input.addonSelections ?? [], {
+    nights: nightDates.length,
+    guests,
+  });
+  const addonsTotal = addons.reduce((s, a) => s + a.total, 0);
+
+  const taxable = accommodationTotal + cleaningFee + addonsTotal;
+  const lodgingTax = settings.lodgingTaxPerPersonNight * guests * nightDates.length;
+  const consumptionTaxExclusive =
+    settings.consumptionTaxMode === "exclusive" ? Math.floor(taxable * CONSUMPTION_TAX_RATE) : 0;
+  const taxTotal = lodgingTax + consumptionTaxExclusive;
+  const grandTotal = taxable + taxTotal;
+  const consumptionTaxIncluded =
+    settings.consumptionTaxMode === "exclusive"
+      ? consumptionTaxExclusive
+      : Math.floor((taxable * CONSUMPTION_TAX_RATE) / (1 + CONSUMPTION_TAX_RATE));
+
+  return {
+    nights,
+    nightsCount: nightDates.length,
+    accommodationTotal,
+    accommodationBaseTotal,
+    cleaningFee,
+    addons,
+    addonsTotal,
+    lodgingTax,
+    consumptionTaxExclusive,
+    taxTotal,
+    grandTotal,
+    consumptionTaxIncluded,
+    multiplier: settings.directRateMultiplier,
+    guests,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 予約可否判定                                                                */
+/* -------------------------------------------------------------------------- */
+export type NightStatus = "available" | "booked" | "blocked" | "held";
+
+export type InventoryRowLike = {
+  date: ISODate;
+  isAvailable: boolean;
+  icalBlocked: boolean;
+  ownerBlocked: boolean;
+  bookingId: string | null;
+  holdBookingId: string | null;
+  holdExpiresAt: Date | null;
+  minNights: number | null;
+};
+
+export function nightStatus(row: InventoryRowLike | undefined, now: Date, ignoreHoldFor?: string): NightStatus {
+  if (!row) return "available";
+  if (row.bookingId) return "booked";
+  if (!row.isAvailable || row.icalBlocked) return "booked";
+  if (row.ownerBlocked) return "blocked";
+  if (
+    row.holdBookingId &&
+    row.holdBookingId !== ignoreHoldFor &&
+    row.holdExpiresAt &&
+    row.holdExpiresAt.getTime() > now.getTime()
+  ) {
+    return "held";
+  }
+  return "available";
+}
+
+export type StayValidationError =
+  | { code: "invalid_dates" }
+  | { code: "past_date" }
+  | { code: "too_far"; maxDays: number }
+  | { code: "too_long"; maxNights: number }
+  | { code: "min_nights"; minNights: number }
+  | { code: "max_guests"; maxGuests: number }
+  | { code: "unavailable"; dates: ISODate[] };
+
+export const MAX_STAY_NIGHTS = 30;
+export const BOOKING_WINDOW_DAYS = 365;
+
+export function validateStay(input: {
+  checkIn: ISODate;
+  checkOut: ISODate;
+  adults: number;
+  children: number;
+  maxGuests: number;
+  minNightsDefault: number;
+  today: ISODate;
+  rows: Map<ISODate, InventoryRowLike>;
+  now: Date;
+  ignoreHoldFor?: string;
+}): StayValidationError | null {
+  const nights = diffDays(input.checkIn, input.checkOut);
+  if (!(nights > 0)) return { code: "invalid_dates" };
+  if (input.checkIn < input.today) return { code: "past_date" };
+  if (diffDays(input.today, input.checkIn) > BOOKING_WINDOW_DAYS) return { code: "too_far", maxDays: BOOKING_WINDOW_DAYS };
+  if (nights > MAX_STAY_NIGHTS) return { code: "too_long", maxNights: MAX_STAY_NIGHTS };
+  if (input.adults < 1 || input.adults + input.children > input.maxGuests) {
+    return { code: "max_guests", maxGuests: input.maxGuests };
+  }
+  const minNights = input.rows.get(input.checkIn)?.minNights ?? input.minNightsDefault;
+  if (nights < minNights) return { code: "min_nights", minNights };
+  const unavailable = eachNight(input.checkIn, input.checkOut).filter(
+    (d) => nightStatus(input.rows.get(d), input.now, input.ignoreHoldFor) !== "available",
+  );
+  if (unavailable.length > 0) return { code: "unavailable", dates: unavailable };
+  return null;
+}

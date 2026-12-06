@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# local data (demo SQLite)
+.data/
+
+# env files (never commit secrets)
+.env
+.env*.local
+.env.production
+
+# vercel
+.vercel/
+
+# test output
+coverage/
+test-results/
+playwright-report/
+
+# misc
+.DS_Store
+npm-debug.log*

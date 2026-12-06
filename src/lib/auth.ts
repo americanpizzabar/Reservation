@@ -1,0 +1,123 @@
+import "server-only";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { getDb } from "@/db/client";
+import * as schema from "@/db/schema";
+import type { Database } from "@/db/client";
+import { bootstrapAdminCredentials } from "@/lib/env";
+import { signingSecret } from "@/lib/signing";
+
+/**
+ * 管理画面の認証（Better Auth / メール＋パスワード）
+ *  - 新規登録は無効。管理者は環境変数 ADMIN_EMAIL / ADMIN_PASSWORD から起動時に作成・同期
+ *  - DB の初期化（マイグレーション）完了後に遅延生成する
+ */
+function createAuth(db: Database) {
+  return betterAuth({
+    appName: "LUMINA Admin",
+    secret: signingSecret(),
+    database: drizzleAdapter(db, {
+      provider: "sqlite",
+      schema: { user: schema.user, session: schema.session, account: schema.account, verification: schema.verification },
+    }),
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+    },
+    session: {
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
+      cookieCache: { enabled: true, maxAge: 5 * 60 },
+    },
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 60,
+      customRules: { "/sign-in/email": { window: 60, max: 8 } },
+    },
+    advanced: {
+      cookiePrefix: "lumina",
+    },
+    plugins: [nextCookies()],
+  });
+}
+
+type Auth = ReturnType<typeof createAuth>;
+
+const globalForAuth = globalThis as unknown as { __luminaAuth?: Promise<Auth> };
+
+async function ensureAdminUser(auth: Auth) {
+  const creds = bootstrapAdminCredentials();
+  if (!creds) return;
+  const ctx = await auth.$context;
+  const existing = await ctx.internalAdapter.findUserByEmail(creds.email, { includeAccounts: true });
+  if (!existing) {
+    try {
+      const user = await ctx.internalAdapter.createUser(
+        { email: creds.email, name: creds.name, emailVerified: true },
+        { method: "admin" },
+      );
+      await ctx.internalAdapter.linkAccount({
+        userId: user.id,
+        providerId: "credential",
+        accountId: user.id,
+        password: await ctx.password.hash(creds.password),
+      });
+    } catch (error) {
+      // 別インスタンスが同時に作成した場合（ユニーク制約）は無視
+      if (!(await ctx.internalAdapter.findUserByEmail(creds.email))) throw error;
+    }
+    return;
+  }
+  // 環境変数のパスワードを正とする（変更時は起動時に同期）
+  const credential = existing.accounts.find((a) => a.providerId === "credential");
+  if (!credential) {
+    await ctx.internalAdapter.linkAccount({
+      userId: existing.user.id,
+      providerId: "credential",
+      accountId: existing.user.id,
+      password: await ctx.password.hash(creds.password),
+    });
+  } else if (!credential.password || !(await ctx.password.verify({ password: creds.password, hash: credential.password }))) {
+    await ctx.internalAdapter.updatePassword(existing.user.id, await ctx.password.hash(creds.password));
+  }
+}
+
+export function getAuth(): Promise<Auth> {
+  if (!globalForAuth.__luminaAuth) {
+    globalForAuth.__luminaAuth = (async () => {
+      const db = await getDb();
+      const auth = createAuth(db);
+      await ensureAdminUser(auth).catch((error) => console.error("[auth] admin bootstrap failed", error));
+      return auth;
+    })().catch((error) => {
+      globalForAuth.__luminaAuth = undefined;
+      throw error;
+    });
+  }
+  return globalForAuth.__luminaAuth;
+}
+
+export async function getAdminSession() {
+  const auth = await getAuth();
+  return auth.api.getSession({ headers: await headers() });
+}
+
+/** 管理画面（Server Component / Server Action）用：未ログインならログイン画面へ */
+export async function requireAdmin() {
+  const session = await getAdminSession();
+  if (!session) redirect("/admin/login");
+  return session;
+}
+
+/** 管理API用：未ログインなら 401 レスポンスを返す */
+export async function requireAdminApi(): Promise<Response | null> {
+  const session = await getAdminSession().catch(() => null);
+  if (!session) return Response.json({ error: "unauthorized" }, { status: 401 });
+  return null;
+}
