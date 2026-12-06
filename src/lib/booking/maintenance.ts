@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { bookingGuests, bookings } from "@/db/schema";
 import { releaseExpiredHolds, writeSyncLog } from "@/lib/channel-sync/service";
@@ -10,6 +10,7 @@ import { getStripe } from "@/lib/stripe";
 
 /** 法定保管期間（3年）経過後の宿泊者名簿画像を自動削除 */
 export const REGISTRY_RETENTION_DAYS = 365 * 3 + 1;
+const ANONYMIZED = "（保管期限経過により削除）";
 
 export async function runMaintenance() {
   const db = await getDb();
@@ -67,14 +68,27 @@ export async function runMaintenance() {
     }
   }
 
-  if (released || cancelledIntents || deletedImages) {
+  // 保管期限（3年）を過ぎた宿泊者名簿の個人情報を匿名化（会計記録の予約データは保持）
+  const registryCutoff = addDays(todayInTokyo(), -REGISTRY_RETENTION_DAYS);
+  const anonymized = await db
+    .update(bookingGuests)
+    .set({ address: ANONYMIZED, occupation: ANONYMIZED, email: null, phone: null, passportNumber: null })
+    .where(
+      and(
+        inArray(bookingGuests.bookingId, db.select({ id: bookings.id }).from(bookings).where(lt(bookings.checkOut, registryCutoff))),
+        ne(bookingGuests.address, ANONYMIZED),
+      ),
+    );
+  const anonymizedGuests = anonymized.rowsAffected;
+
+  if (released || cancelledIntents || deletedImages || anonymizedGuests) {
     await writeSyncLog({
       propertyId: null,
       provider: "system",
       syncType: "maintenance",
       status: "success",
-      message: `仮ロック解放 ${released}件 / 未決済PaymentIntent取消 ${cancelledIntents}件 / 保管期限切れ画像削除 ${deletedImages}件`,
+      message: `仮ロック解放 ${released}件 / 未決済PaymentIntent取消 ${cancelledIntents}件 / 保管期限切れ画像削除 ${deletedImages}件 / 名簿匿名化 ${anonymizedGuests}名`,
     });
   }
-  return { released, cancelledIntents, deletedImages };
+  return { released, cancelledIntents, deletedImages, anonymizedGuests };
 }

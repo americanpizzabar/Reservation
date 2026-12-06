@@ -56,6 +56,7 @@ type Props = {
   initial: { checkIn: string | null; checkOut: string | null; adults: number; children: number; purpose: Purpose };
   payment: { mode: "stripe" | "demo" | "unavailable"; publishableKey: string | null };
   uploadEnabled: boolean;
+  demo: boolean;
   policyLines: string[];
   houseRules: string[];
 };
@@ -390,6 +391,7 @@ export function BookFlow(props: Props) {
 
           {step === 2 ? (
             <div className="space-y-8">
+              {props.demo ? <p className="border border-amber/40 px-4 py-3 text-xs leading-6 text-amber">{t("booking.demoDataNote")}</p> : null}
               <p className="border-l border-amber/60 pl-4 text-xs leading-6 text-mist">{t("booking.registryNote")}</p>
               {guests.map((g, i) => (
                 <GuestForm

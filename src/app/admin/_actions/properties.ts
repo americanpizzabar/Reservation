@@ -1,0 +1,408 @@
+"use server";
+
+import { randomBytes } from "node:crypto";
+import { and, eq, max, ne } from "drizzle-orm";
+import { refresh, revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { getDb } from "@/db/client";
+import {
+  addons,
+  ADDON_PRICING_TYPES,
+  BOOKING_PURPOSES,
+  LICENSE_TYPES,
+  MEDIA_CATEGORIES,
+  properties,
+  propertyMedia,
+  SYNC_PROVIDERS,
+} from "@/db/schema";
+import { fail, ok, type ActionResult } from "@/lib/admin/action-result";
+import { isAllowedMediaUrl, isSafeExternalUrl, parsePolicyJson, splitTags } from "@/lib/admin/validation";
+import { AMENITY_KEYS } from "@/lib/amenities";
+import { requireAdmin } from "@/lib/auth";
+import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
+import { writeSyncLog } from "@/lib/channel-sync/service";
+import { isDemoMode } from "@/lib/env";
+import { newId } from "@/lib/ids";
+import { deleteObject, isPublicUploadEnabled } from "@/lib/storage";
+
+const optText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v === "" ? null : v));
+const int = (min: number, max: number) =>
+  z.coerce
+    .number({ error: "数値を入力してください" })
+    .int("整数で入力してください")
+    .min(min, `${min.toLocaleString("ja-JP")} 以上で入力してください`)
+    .max(max, `${max.toLocaleString("ja-JP")} 以下で入力してください`);
+const optNumber = (min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < min || n > max) {
+        ctx.addIssue({ code: "custom", message: `${min}〜${max} の数値を入力してください` });
+        return z.NEVER;
+      }
+      return n;
+    });
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻は HH:MM 形式で入力してください");
+const slugSchema = z.string().trim().regex(/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/, "スラッグは半角英小文字・数字・ハイフンで入力してください");
+
+const propertySchema = z.object({
+  name: z.string().trim().min(1, "物件名は必須です").max(80),
+  slug: slugSchema,
+  taglineJa: optText(200),
+  taglineEn: optText(200),
+  descriptionJa: optText(6000),
+  descriptionEn: optText(6000),
+  locationJa: optText(120),
+  locationEn: optText(120),
+  entityName: z.string().trim().min(1, "運営事業者名は必須です").max(120),
+  entityType: z.enum(["individual", "corporation"]),
+  invoiceRegistrationNumber: z
+    .string()
+    .trim()
+    .regex(/^(T\d{13})?$/, "適格請求書発行事業者登録番号は T+13桁の数字で入力してください")
+    .transform((v) => v || null),
+  issueQualifiedInvoice: z.boolean(),
+  licenseType: z.enum(LICENSE_TYPES),
+  licenseNumber: optText(120),
+  address: z.string().trim().min(1, "住所は必須です").max(300),
+  addressEn: optText(300),
+  latitude: optNumber(-90, 90),
+  longitude: optNumber(-180, 180),
+  maxGuests: int(1, 50),
+  bedrooms: int(0, 50),
+  beds: int(0, 100),
+  bathrooms: int(0, 50),
+  checkInTime: time,
+  checkOutTime: time,
+  baseCleaningFee: int(0, 1_000_000),
+  directRateMultiplier: z.coerce.number({ error: "数値を入力してください" }).min(0.5, "0.5〜1.5 の範囲で入力してください").max(1.5, "0.5〜1.5 の範囲で入力してください"),
+  fallbackWeekdayPrice: int(1000, 10_000_000),
+  fallbackWeekendPrice: int(1000, 10_000_000),
+  minNightsDefault: int(1, 30),
+  lodgingTaxPerPersonNight: int(0, 10_000),
+  consumptionTaxMode: z.enum(["inclusive", "exclusive"]),
+  houseRulesJa: optText(5000),
+  houseRulesEn: optText(5000),
+  checkinGuideJa: optText(5000),
+  checkinGuideEn: optText(5000),
+  accessJa: optText(3000),
+  accessEn: optText(3000),
+  studioInfoJa: optText(3000),
+  studioInfoEn: optText(3000),
+  showroomInfoJa: optText(3000),
+  showroomInfoEn: optText(3000),
+  contactEmail: z.union([z.literal(""), z.email("連絡先メールの形式が正しくありません")]).transform((v) => v || null),
+  syncProvider: z.enum(SYNC_PROVIDERS),
+  externalPropertyId: optText(300),
+  airbnbIcalUrl: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => v === "" || isSafeExternalUrl(v), "iCal URL は https の公開URLを入力してください")
+    .transform((v) => v || null),
+  isPublished: z.boolean(),
+  sortOrder: int(-1000, 1000),
+});
+
+function readPropertyForm(formData: FormData) {
+  const raw: Record<string, unknown> = {};
+  for (const key of Object.keys(propertySchema.shape)) {
+    const v = formData.get(key);
+    raw[key] = typeof v === "string" ? v : "";
+  }
+  raw.issueQualifiedInvoice = formData.get("issueQualifiedInvoice") === "on";
+  raw.isPublished = formData.get("isPublished") === "on";
+  return propertySchema.safeParse(raw, JA);
+}
+
+/** 既定のエラーメッセージを日本語化（スキーマ側の個別メッセージが優先される） */
+const JA = { error: z.locales.ja().localeError };
+
+const FIELD_LABEL: Record<string, string> = {
+  name: "物件名",
+  slug: "URLスラッグ",
+  taglineJa: "キャッチコピー（日本語）",
+  taglineEn: "キャッチコピー（英語）",
+  descriptionJa: "紹介文（日本語）",
+  descriptionEn: "紹介文（英語）",
+  locationJa: "エリア表示（日本語）",
+  locationEn: "エリア表示（英語）",
+  entityName: "運営事業者名",
+  entityType: "運営主体",
+  invoiceRegistrationNumber: "適格請求書発行事業者登録番号",
+  licenseType: "許認可の種類",
+  licenseNumber: "届出番号・許可番号",
+  address: "住所（日本語）",
+  addressEn: "住所（英語）",
+  latitude: "緯度",
+  longitude: "経度",
+  maxGuests: "定員",
+  bedrooms: "寝室",
+  beds: "ベッド",
+  bathrooms: "バスルーム",
+  checkInTime: "チェックイン時刻",
+  checkOutTime: "チェックアウト時刻",
+  baseCleaningFee: "清掃費",
+  directRateMultiplier: "自社サイト掛け率",
+  fallbackWeekdayPrice: "デフォルト単価・平日",
+  fallbackWeekendPrice: "デフォルト単価・週末/祝前日",
+  minNightsDefault: "最低宿泊数（既定）",
+  lodgingTaxPerPersonNight: "宿泊税等",
+  consumptionTaxMode: "消費税の表示",
+  houseRulesJa: "ハウスルール（日本語）",
+  houseRulesEn: "ハウスルール（英語）",
+  checkinGuideJa: "チェックイン案内（日本語）",
+  checkinGuideEn: "チェックイン案内（英語）",
+  accessJa: "アクセス（日本語）",
+  accessEn: "アクセス（英語）",
+  contactEmail: "ゲスト向け連絡先メール",
+  syncProvider: "同期プロバイダ",
+  externalPropertyId: "外部ID",
+  airbnbIcalUrl: "Airbnb iCal URL",
+  cancellationPolicy: "キャンセルポリシー",
+  sortOrder: "表示順",
+  url: "画像URL",
+  category: "カテゴリ",
+  altJa: "代替テキスト（日本語）",
+  altEn: "代替テキスト（英語）",
+  nameJa: "名称（日本語）",
+  nameEn: "名称（英語）",
+  price: "料金",
+  pricingType: "料金タイプ",
+  maxQuantity: "最大数量",
+  purposes: "対象の利用目的",
+};
+
+function firstError(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return "入力内容を確認してください";
+  const key = String(issue.path[0] ?? "");
+  return `${FIELD_LABEL[key] ?? (key || "入力")}：${issue.message}`;
+}
+
+async function slugTaken(slug: string, exceptId?: string) {
+  const db = await getDb();
+  const [row] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(exceptId ? and(eq(properties.slug, slug), ne(properties.id, exceptId)) : eq(properties.slug, slug))
+    .limit(1);
+  return Boolean(row);
+}
+
+export async function updatePropertyAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const parsed = readPropertyForm(formData);
+  if (!parsed.success) return fail(firstError(parsed.error));
+  const policy = parsePolicyJson(String(formData.get("cancellationPolicy") ?? ""));
+  if (!policy) return fail("キャンセルポリシーの設定が正しくありません");
+  const amenities = formData.getAll("amenities").map(String).filter((a) => AMENITY_KEYS.includes(a));
+  if (await slugTaken(parsed.data.slug, id)) return fail("このスラッグは既に使われています");
+
+  const db = await getDb();
+  const [before] = await db.select().from(properties).where(eq(properties.id, id)).limit(1);
+  if (!before) return fail("物件が見つかりません");
+  await db
+    .update(properties)
+    .set({
+      ...parsed.data,
+      cancellationPolicy: policy,
+      amenities,
+      featureTagsJa: splitTags(String(formData.get("featureTagsJa") ?? "")),
+      featureTagsEn: splitTags(String(formData.get("featureTagsEn") ?? "")),
+    })
+    .where(eq(properties.id, id));
+  await writeSyncLog({
+    propertyId: id,
+    provider: "admin",
+    syncType: "audit",
+    status: "success",
+    message: `物件情報を更新: ${parsed.data.name}（${session.user.email}）`,
+  });
+  revalidatePath("/", "layout");
+  refresh();
+  return ok("保存しました");
+}
+
+const createSchema = propertySchema.pick({
+  name: true,
+  slug: true,
+  address: true,
+  entityName: true,
+  maxGuests: true,
+  fallbackWeekdayPrice: true,
+  fallbackWeekendPrice: true,
+});
+
+export async function createPropertyAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const parsed = createSchema.safeParse(
+    Object.fromEntries(Object.keys(createSchema.shape).map((k) => [k, formData.get(k) ?? ""])),
+    JA,
+  );
+  if (!parsed.success) return fail(firstError(parsed.error));
+  if (await slugTaken(parsed.data.slug)) return fail("このスラッグは既に使われています");
+  const db = await getDb();
+  const id = newId("prop");
+  // 新規物件は一覧の末尾に追加する
+  const [{ maxOrder }] = await db.select({ maxOrder: max(properties.sortOrder) }).from(properties);
+  await db.insert(properties).values({
+    id,
+    ...parsed.data,
+    sortOrder: (maxOrder ?? 0) + 1,
+    cancellationPolicy: DEFAULT_CANCELLATION_POLICY,
+    icalExportToken: randomBytes(18).toString("base64url"),
+    syncProvider: "manual",
+    isPublished: false,
+  });
+  redirect(`/admin/properties/${id}?created=1`);
+}
+
+export async function regenerateIcalTokenAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const db = await getDb();
+  const res = await db.update(properties).set({ icalExportToken: randomBytes(18).toString("base64url") }).where(eq(properties.id, id));
+  if (!res.rowsAffected) return fail("物件が見つかりません");
+  await writeSyncLog({
+    propertyId: id,
+    provider: "admin",
+    syncType: "audit",
+    status: "warning",
+    message: `iCal エクスポートURLを再発行（${session.user.email}）。Airbnb 側の登録URLを更新してください`,
+  });
+  refresh();
+  return ok(isDemoMode() ? "再発行しました（デモ環境では再起動時に初期値へ戻ります）" : "再発行しました。Airbnb に新しいURLを登録し直してください");
+}
+
+/* ---------------------------------- 写真・動画 --------------------------------- */
+const mediaSchema = z.object({
+  propertyId: z.string().min(1).max(64),
+  url: z.string().trim().min(1).max(1000).refine(isAllowedMediaUrl, "サイト内パス（/...）または R2 公開URLを指定してください"),
+  r2Key: optText(500),
+  category: z.enum(MEDIA_CATEGORIES),
+  mediaType: z.enum(["image", "video"]),
+  altJa: optText(200),
+  altEn: optText(200),
+  isHero: z.boolean(),
+  sortOrder: int(-1000, 1000),
+});
+
+export async function addMediaAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const url = String(formData.get("url") ?? "").trim();
+  const parsed = mediaSchema.safeParse({
+    propertyId: formData.get("propertyId"),
+    url,
+    r2Key: formData.get("r2Key") ?? "",
+    category: formData.get("category"),
+    mediaType: formData.get("mediaType") || (/\.(mp4|webm)(\?|$)/i.test(url) ? "video" : "image"),
+    altJa: formData.get("altJa") ?? "",
+    altEn: formData.get("altEn") ?? "",
+    isHero: formData.get("isHero") === "on",
+    sortOrder: formData.get("sortOrder") || 0,
+  }, JA);
+  if (!parsed.success) return fail(firstError(parsed.error));
+  const db = await getDb();
+  await db.insert(propertyMedia).values({ id: newId("media"), ...parsed.data });
+  revalidatePath("/", "layout");
+  refresh();
+  return ok("追加しました");
+}
+
+export async function updateMediaAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const parsed = mediaSchema.pick({ category: true, altJa: true, altEn: true, isHero: true, sortOrder: true }).safeParse({
+    category: formData.get("category"),
+    altJa: formData.get("altJa") ?? "",
+    altEn: formData.get("altEn") ?? "",
+    isHero: formData.get("isHero") === "on",
+    sortOrder: formData.get("sortOrder") || 0,
+  }, JA);
+  if (!parsed.success) return fail(firstError(parsed.error));
+  const db = await getDb();
+  await db.update(propertyMedia).set(parsed.data).where(eq(propertyMedia.id, id));
+  revalidatePath("/", "layout");
+  refresh();
+  return ok("更新しました");
+}
+
+export async function deleteMediaAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const db = await getDb();
+  const [row] = await db.select().from(propertyMedia).where(eq(propertyMedia.id, id)).limit(1);
+  if (!row) return fail("見つかりません");
+  await db.delete(propertyMedia).where(eq(propertyMedia.id, id));
+  if (row.r2Key && isPublicUploadEnabled()) await deleteObject("public", row.r2Key).catch(() => undefined);
+  revalidatePath("/", "layout");
+  refresh();
+  return ok("削除しました");
+}
+
+/* ---------------------------------- オプション --------------------------------- */
+const addonSchema = z.object({
+  propertyId: z.string().min(1).max(64),
+  nameJa: z.string().trim().min(1, "名称（日本語）は必須です").max(80),
+  nameEn: z.string().trim().min(1, "名称（英語）は必須です").max(80),
+  descriptionJa: optText(300),
+  descriptionEn: optText(300),
+  price: int(0, 10_000_000),
+  pricingType: z.enum(ADDON_PRICING_TYPES),
+  unitLabelJa: optText(30),
+  unitLabelEn: optText(30),
+  maxQuantity: int(1, 99),
+  purposes: z.array(z.enum(BOOKING_PURPOSES)).min(1, "対象の利用目的を1つ以上選択してください"),
+  isActive: z.boolean(),
+  sortOrder: int(-1000, 1000),
+});
+
+export async function saveAddonAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const parsed = addonSchema.safeParse({
+    propertyId: formData.get("propertyId"),
+    nameJa: formData.get("nameJa") ?? "",
+    nameEn: formData.get("nameEn") ?? "",
+    descriptionJa: formData.get("descriptionJa") ?? "",
+    descriptionEn: formData.get("descriptionEn") ?? "",
+    price: formData.get("price") || 0,
+    pricingType: formData.get("pricingType"),
+    unitLabelJa: formData.get("unitLabelJa") ?? "",
+    unitLabelEn: formData.get("unitLabelEn") ?? "",
+    maxQuantity: formData.get("maxQuantity") || 1,
+    purposes: formData.getAll("purposes"),
+    isActive: formData.get("isActive") === "on",
+    sortOrder: formData.get("sortOrder") || 0,
+  }, JA);
+  if (!parsed.success) return fail(firstError(parsed.error));
+  const db = await getDb();
+  if (id) {
+    await db.update(addons).set(parsed.data).where(and(eq(addons.id, id), eq(addons.propertyId, parsed.data.propertyId)));
+  } else {
+    await db.insert(addons).values({ id: newId("addon"), ...parsed.data });
+  }
+  refresh();
+  return ok(id ? "更新しました" : "追加しました");
+}
+
+export async function deleteAddonAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const db = await getDb();
+  // 過去の予約明細は予約側に名称・単価を保持しているため削除しても影響なし
+  await db.delete(addons).where(eq(addons.id, id));
+  refresh();
+  return ok("削除しました");
+}

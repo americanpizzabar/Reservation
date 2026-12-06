@@ -4,7 +4,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BookFlow, type AddonView } from "@/components/booking/book-flow";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
-import { env, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } from "@/lib/env";
+import { env, isDemoMode, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } from "@/lib/env";
 import { getActiveAddons, getMedia, getPropertyBySlug, heroMedia, localized } from "@/lib/properties";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/book/[slug]">): Promise<Metadata> {
@@ -68,6 +68,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
       initial={{ checkIn, checkOut, adults, children, purpose }}
       payment={{ mode: paymentMode, publishableKey: paymentMode === "stripe" ? (env.stripePublishableKey ?? null) : null }}
       uploadEnabled={isR2Enabled()}
+      demo={isDemoMode()}
       policyLines={describePolicy(normalizePolicy(property.cancellationPolicy), locale)}
       houseRules={[
         t("villa.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }),

@@ -109,8 +109,15 @@ export function describePolicy(policy: CancellationPolicy, locale: string): stri
     }
   });
   const p = normalizePolicy(policy);
-  if (p.refundCleaningFee) {
-    lines.push(locale === "ja" ? "清掃費・宿泊税等はキャンセル時に全額返金" : "Cleaning fee and lodging taxes are refunded in full");
+  const ja = locale === "ja";
+  if (p.refundCleaningFee && p.refundLodgingTax) {
+    lines.push(ja ? "清掃費・宿泊税等はキャンセル時に全額返金" : "Cleaning fee and lodging taxes are refunded in full");
+  } else if (p.refundCleaningFee) {
+    lines.push(ja ? "清掃費はキャンセル時に全額返金（宿泊税等は返金率を適用）" : "The cleaning fee is refunded in full (lodging taxes follow the refund rate)");
+  } else if (p.refundLodgingTax) {
+    lines.push(ja ? "宿泊税等はキャンセル時に全額返金（清掃費は返金率を適用）" : "Lodging taxes are refunded in full (the cleaning fee follows the refund rate)");
+  } else {
+    lines.push(ja ? "清掃費・宿泊税等にも返金率を適用" : "The refund rate also applies to the cleaning fee and lodging taxes");
   }
   return lines;
 }

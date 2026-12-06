@@ -5,7 +5,7 @@ import { randomCode } from "@/lib/ids";
 import { ALLOWED_MEDIA_TYPES, extensionFor, isPublicUploadEnabled, presignUpload, publicUrlFor } from "@/lib/storage";
 
 const schema = z.object({
-  propertyId: z.string().min(1).max(64),
+  propertyId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   contentType: z.string().max(100),
   size: z.number().int().positive().max(200 * 1024 * 1024),
 });

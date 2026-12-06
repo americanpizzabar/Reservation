@@ -109,7 +109,7 @@ export function requiresPassport(guest: Pick<GuestInput, "nationality" | "hasJap
   return guest.nationality.toUpperCase() !== "JP" && !guest.hasJapaneseAddress;
 }
 
-async function ensureInventoryRows(propertyId: string, nights: ISODate[]) {
+export async function ensureInventoryRows(propertyId: string, nights: ISODate[]) {
   const db = await getDb();
   if (nights.length === 0) return;
   await db

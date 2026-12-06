@@ -225,7 +225,8 @@
     "portalNote": "このページのURLは予約確認用の専用リンクです。第三者と共有しないでください。",
     "sameAddress": "代表者と同じ住所",
     "completeLeadNoEmail": "ご予約ありがとうございます。予約番号と下記の確認ページのURLを大切に保管してください。",
-    "chooseOtherDates": "別の日程を選ぶ"
+    "chooseOtherDates": "別の日程を選ぶ",
+    "demoDataNote": "デモ環境です。入力内容は閲覧可能なサンプル管理画面に表示されるため、実在の個人情報は入力しないでください。"
   },
   "errors": {
     "invalid_dates": "日程を正しく選択してください",

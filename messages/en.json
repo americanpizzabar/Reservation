@@ -225,7 +225,8 @@
     "portalNote": "This page's URL is your private reservation link. Please don't share it.",
     "sameAddress": "Same address as lead guest",
     "completeLeadNoEmail": "Thank you for booking. Please keep your reservation number and the link to your reservation page below.",
-    "chooseOtherDates": "Choose other dates"
+    "chooseOtherDates": "Choose other dates",
+    "demoDataNote": "This is a demo. Entries are visible in the public sample admin console, so please do not enter real personal information."
   },
   "errors": {
     "invalid_dates": "Please select valid dates",
