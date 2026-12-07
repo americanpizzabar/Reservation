@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
       title: t("title"),
       description: t("description"),
       locale: locale === "ja" ? "ja_JP" : "en_US",
-      images: [{ url: "/placeholders/og.svg", width: 1600, height: 1000 }],
+      images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "LUMINA — Private Villas · Mt. Fuji" }],
     },
     twitter: { card: "summary_large_image", title: t("title"), description: t("description") },
     // デモ環境は検索エンジンにインデックスさせない

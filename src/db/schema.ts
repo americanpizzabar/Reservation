@@ -23,7 +23,7 @@ export type SyncProvider = (typeof SYNC_PROVIDERS)[number];
 export const LICENSE_TYPES = ["minpaku", "ryokan", "tokku"] as const;
 export type LicenseType = (typeof LICENSE_TYPES)[number];
 
-export const MEDIA_CATEGORIES = ["exterior", "living", "bedroom", "bbq", "view"] as const;
+export const MEDIA_CATEGORIES = ["exterior", "view", "living", "lighting", "dining", "bedroom", "bath", "bbq"] as const;
 export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 
 export const BOOKING_PURPOSES = ["stay", "studio", "showroom"] as const;

@@ -2,10 +2,15 @@
 
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import Image from "next/image";
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+/** 1枚あたりの表示時間（切り替え間隔）とクロスフェードの長さ */
+const HOLD_MS = 7000;
+const FADE_S = 1.8;
 
 /**
- * 全画面ヒーロー：昼の外観から夜のライトアップへゆっくりクロスフェード。スクロールで視差効果。
+ * 全画面ヒーロー：写真をゆっくりズームさせながら、クロスフェードで交互に切り替える。スクロールで視差効果。
+ * 動きを減らす設定の環境では1枚目を静止表示する。
  */
 export function Hero({
   day,
@@ -31,25 +36,38 @@ export function Hero({
   const imageScale = useTransform(scrollYProgress, [0, 1], [1.04, reduce ? 1.04 : 1.14]);
   const contentOpacity = useTransform(scrollYProgress, [0, 0.55], [1, 0]);
   const contentY = useTransform(scrollYProgress, [0, 0.55], ["0%", reduce ? "0%" : "-12%"]);
+  const slides = [day, night].filter((s): s is { url: string; alt: string } => Boolean(s));
+  const [active, setActive] = useState(0);
+  useEffect(() => {
+    if (reduce || slides.length < 2) return;
+    const id = window.setInterval(() => setActive((i) => (i + 1) % slides.length), HOLD_MS);
+    return () => window.clearInterval(id);
+  }, [reduce, slides.length]);
 
   return (
     <section ref={ref} className="relative h-[100svh] min-h-[640px] w-full overflow-hidden bg-ink-950">
       <motion.div className="absolute inset-0" style={{ y: imageY, scale: imageScale }}>
-        {day ? (
-          <Image src={day.url} alt={day.alt} fill preload sizes="100vw" quality={75} className="object-cover" />
-        ) : null}
-        {night ? (
-          <motion.div
-            className="absolute inset-0"
-            initial={{ opacity: reduce ? 1 : 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 5.5, delay: 1.6, ease: [0.45, 0, 0.2, 1] }}
-          >
-            <Image src={night.url} alt={night.alt} fill sizes="100vw" quality={75} className="object-cover" />
-          </motion.div>
-        ) : null}
+        {slides.map((slide, i) => {
+          const on = i === active;
+          return (
+            <motion.div
+              key={slide.url}
+              className="absolute inset-0"
+              aria-hidden={!on}
+              initial={{ opacity: i === 0 ? 1 : 0, scale: 1 }}
+              animate={{ opacity: on ? 1 : 0, scale: on && !reduce ? 1.08 : 1 }}
+              transition={{
+                opacity: { duration: FADE_S, ease: [0.45, 0, 0.2, 1] },
+                // 表示中はゆっくりズーム、非表示になったらフェードアウト後に元の大きさへ戻す
+                scale: on ? { duration: HOLD_MS / 1000 + FADE_S, ease: "linear" } : { duration: 0, delay: FADE_S },
+              }}
+            >
+              <Image src={slide.url} alt={slide.alt} fill preload={i === 0} sizes="100vw" quality={85} className="object-cover" />
+            </motion.div>
+          );
+        })}
       </motion.div>
-      <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/15 to-ink-950" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/10 to-ink-950" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_40%,rgba(0,0,0,0.55)_100%)]" />
 
       <motion.div
@@ -57,7 +75,7 @@ export function Hero({
         className="relative z-10 mx-auto flex h-full max-w-7xl flex-col items-center justify-center px-6 pt-16 text-center"
       >
         <motion.p
-          className="eyebrow"
+          className="eyebrow [text-shadow:0_1px_12px_rgba(0,0,0,0.7)]"
           initial={{ opacity: 0, letterSpacing: "0.2em" }}
           animate={{ opacity: 1, letterSpacing: "0.42em" }}
           transition={{ duration: 2, ease: [0.22, 1, 0.36, 1] }}
@@ -65,7 +83,7 @@ export function Hero({
           {eyebrow}
         </motion.p>
         <motion.h1
-          className="mt-7 font-caps text-[3.4rem] font-normal tracking-[0.32em] text-paper sm:text-7xl md:text-8xl md:tracking-[0.4em]"
+          className="mt-7 font-caps text-[3.4rem] font-normal tracking-[0.32em] text-paper [text-shadow:0_2px_32px_rgba(0,0,0,0.55)] sm:text-7xl md:text-8xl md:tracking-[0.4em]"
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 1.6, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -73,7 +91,7 @@ export function Hero({
           {title}
         </motion.h1>
         <motion.p
-          className="mt-8 max-w-xl font-display text-xl font-light italic leading-relaxed text-paper/85 md:text-2xl"
+          className="mt-8 max-w-xl text-balance font-display text-xl font-light italic leading-relaxed text-paper/90 [text-shadow:0_1px_18px_rgba(0,0,0,0.75)] [word-break:auto-phrase] md:text-2xl"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 1.6, delay: 0.7 }}

@@ -2,10 +2,13 @@ import type { AddonPricingType, BookingPurpose, LicenseType, MediaCategory, Sync
 
 export const MEDIA_CATEGORY_LABEL: Record<MediaCategory, string> = {
   exterior: "外観",
-  living: "リビング・照明",
-  bedroom: "寝室",
-  bbq: "BBQ・テラス",
   view: "眺望",
+  living: "リビング",
+  lighting: "照明",
+  dining: "キッチン・ダイニング",
+  bedroom: "寝室",
+  bath: "バスルーム",
+  bbq: "アウトドア（BBQ・サウナ等）",
 };
 
 export const PRICING_TYPE_LABEL: Record<AddonPricingType, string> = {

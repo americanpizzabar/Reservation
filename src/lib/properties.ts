@@ -134,6 +134,30 @@ export async function lowestNightlyPrice(property: Property): Promise<number | n
   return prices.length ? Math.min(...prices) : null;
 }
 
+/** 画像が1枚も登録されていない物件で使う代替画像 */
+export const FALLBACK_IMAGE = "/placeholders/living.jpg";
+
+/** 実写ではなくイメージイラスト（public/placeholders）かどうか */
+export function isIllustration(url: string | undefined): boolean {
+  return Boolean(url?.startsWith("/placeholders/"));
+}
+
+/**
+ * カテゴリの優先順で、まだ使っていない画像を1枚ずつ選ぶ関数を返す。
+ * ヒーロー画像と選んだ画像は使用済みになるため、同じページ内で同じ写真が重ならない。
+ */
+export function createImagePicker(media: PropertyMedia[]): (...categories: string[]) => string {
+  const images = media.filter((m) => m.mediaType === "image");
+  const used = new Set(images.filter((m) => m.isHero).map((m) => m.url));
+  return (...categories) => {
+    const hit =
+      categories.map((cat) => images.find((m) => m.category === cat && !used.has(m.url))).find(Boolean) ??
+      images.find((m) => !used.has(m.url));
+    if (hit) used.add(hit.url);
+    return hit?.url ?? images[0]?.url ?? FALLBACK_IMAGE;
+  };
+}
+
 export function heroMedia(media: PropertyMedia[]): { day?: PropertyMedia; night?: PropertyMedia; video?: PropertyMedia } {
   const heroes = media.filter((m) => m.isHero);
   const video = heroes.find((m) => m.mediaType === "video");

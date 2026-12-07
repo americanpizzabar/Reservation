@@ -18,8 +18,8 @@ import { amenityLabel } from "@/lib/amenities";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
 import { refreshIfStale } from "@/lib/channel-sync/service";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
-import { getSiteUrl, isDemoMode } from "@/lib/env";
-import { getMedia, getPropertyBySlug, heroMedia, localized, lowestNightlyPrice } from "@/lib/properties";
+import { getSiteUrl } from "@/lib/env";
+import { createImagePicker, getMedia, getPropertyBySlug, heroMedia, isIllustration, localized, lowestNightlyPrice } from "@/lib/properties";
 import { jsonLd, localeAlternates, localizedPath } from "@/lib/seo";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/villas/[slug]">): Promise<Metadata> {
@@ -69,7 +69,7 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
     mediaType: m.mediaType,
   }));
   const categories = MEDIA_CATEGORIES.map((key) => ({ key, label: t(`villa.cat_${key}`) }));
-  const firstOf = (cat: string) => media.find((m) => m.category === cat)?.url;
+  const pickImage = createImagePicker(media);
 
   const scenes: SceneContent[] = [
     {
@@ -77,7 +77,7 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
       label: t("scenes.stay"),
       lead: t("scenes.stayLead"),
       body: localized(property, "description", locale),
-      image: hero.night?.url ?? hero.day?.url ?? "/placeholders/fuji-night.svg",
+      image: hero.night?.url ?? pickImage("view", "exterior"),
       cta: { label: t("villa.bookStayCta"), href: `/villas/${slug}#booking`, kind: "book" },
     },
     {
@@ -85,7 +85,7 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
       label: t("scenes.studio"),
       lead: t("scenes.studioLead"),
       body: localized(property, "studioInfo", locale),
-      image: firstOf("living") ?? "/placeholders/facade.svg",
+      image: pickImage("living", "dining", "exterior"),
       cta: { label: t("villa.inquireCta"), href: `/villas/${slug}?scene=studio#inquiry`, kind: "inquire" },
     },
     {
@@ -93,7 +93,7 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
       label: t("scenes.showroom"),
       lead: t("scenes.showroomLead"),
       body: localized(property, "showroomInfo", locale),
-      image: firstOf("bedroom") ?? "/placeholders/living.svg",
+      image: pickImage("lighting", "living", "bedroom"),
       cta: { label: t("villa.inquireCta"), href: `/villas/${slug}?scene=showroom#inquiry`, kind: "inquire" },
     },
   ].filter((s) => s.body.trim().length > 0) as SceneContent[];
@@ -151,11 +151,12 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
         {/* HERO */}
         <section className="relative h-[78svh] min-h-[560px] overflow-hidden">
           {hero.day ? (
-            <Image src={hero.day.url} alt={localized(hero.day, "alt", locale)} fill preload sizes="100vw" className="object-cover" />
+            <Image src={hero.day.url} alt={localized(hero.day, "alt", locale)} fill preload sizes="100vw" quality={85} className="object-cover" />
           ) : null}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-ink-950" />
-          <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-end px-5 pb-14 md:px-10 md:pb-20">
-            <nav aria-label="Breadcrumb" className="mb-6 text-[0.7rem] tracking-[0.2em] text-mist">
+          <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/5 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-ink-950 via-ink-950/60 to-transparent" />
+          <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-end px-5 pb-14 [text-shadow:0_1px_16px_rgba(0,0,0,0.6)] md:px-10 md:pb-20">
+            <nav aria-label="Breadcrumb" className="mb-6 hidden text-[0.7rem] tracking-[0.2em] text-mist md:block">
               <Link href="/#villas" className="hover:text-paper">
                 {t("villa.breadcrumb")}
               </Link>
@@ -201,7 +202,7 @@ export default async function VillaPage({ params, searchParams }: PageProps<"/[l
                 categories={categories}
                 labels={{ all: t("villa.galleryAll"), close: t("common.close"), prev: t("calendar.prev"), next: t("calendar.next") }}
               />
-              {isDemoMode() ? <p className="mt-3 text-right text-[0.7rem] text-fog">※ {t("demo.imageNote")}</p> : null}
+              {media.some((m) => isIllustration(m.url)) ? <p className="mt-3 text-right text-[0.7rem] text-fog">※ {t("demo.imageNote")}</p> : null}
             </section>
 
             {/* SCENES */}

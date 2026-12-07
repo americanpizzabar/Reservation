@@ -68,6 +68,7 @@ async function insertProperty(db: DB, seed: SeedProperty, opts: { demo: boolean 
         unitLabelEn: a.unitLabelEn ?? null,
         maxQuantity: a.maxQuantity ?? 1,
         purposes: a.purposes,
+        isActive: a.isActive ?? true,
         sortOrder: i,
       })),
     );
@@ -121,7 +122,7 @@ function demoBookingSpecs(): DemoBookingSpec[] {
       nights: 2,
       adults: 4,
       children: 0,
-      addonKeys: [{ key: "bbq" }, { key: "firewood" }],
+      addonKeys: [{ key: "early" }, { key: "breakfast" }],
       locale: "ja",
       status: "confirmed",
       guests: [

@@ -57,7 +57,8 @@
   },
   "demo": {
     "banner": "Demo environment — villas, rates and bookings shown are samples. No real charges or stays occur.",
-    "imageNote": "Images are illustrations"
+    "imageNote": "Images are illustrations",
+    "imageNoteFor": "Images of {names} are illustrations"
   },
   "home": {
     "eyebrow": "Private Villas · Mt. Fuji",
@@ -76,8 +77,8 @@
     "tooManyGuests": "Exceeds capacity for {count} guests",
     "philosophyEyebrow": "Philosophy",
     "philosophyTitle": "Designing memories with light.",
-    "philosophyBody1": "As dusk settles over the ridgeline of Mt. Fuji, linear lights woven into the architecture come quietly to life. LUMINA is a private villa designed around the shifting of light itself.",
-    "philosophyBody2": "By day, the mountain fills the panoramic glass; by night, indirect light and the flicker of the fire pit take over. Rather than hotel-style service, we offer a complete space — for time no one will interrupt.",
+    "philosophyBody1": "As dusk settles over the ridgeline of Mt. Fuji, the OLED lights inside come on, soft as the last of the sun. LUMINA is a private villa designed around the shifting of light itself.",
+    "philosophyBody2": "By day, Mt. Fuji fills the view from every room; by night, a gentle light with reduced blue light takes over. Rather than hotel-style service, we offer a complete space — for time no one will interrupt.",
     "philosophyStat1": "Exclusive use",
     "philosophyStat2": "Direct-only rates",
     "philosophyStat3": "Smart check-in",
@@ -103,10 +104,13 @@
     "galleryEyebrow": "Gallery",
     "galleryAll": "All",
     "cat_exterior": "Exterior",
-    "cat_living": "Living & Lighting",
-    "cat_bedroom": "Bedroom",
-    "cat_bbq": "BBQ & Garden",
     "cat_view": "View",
+    "cat_living": "Living",
+    "cat_lighting": "Lighting",
+    "cat_dining": "Kitchen & Dining",
+    "cat_bedroom": "Bedroom",
+    "cat_bath": "Bath",
+    "cat_bbq": "Outdoor",
     "aboutEyebrow": "About",
     "scenesEyebrow": "Scenes",
     "amenities": "Amenities",

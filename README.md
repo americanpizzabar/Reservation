@@ -199,7 +199,18 @@ src/
 messages/                翻訳（ja.json / en.json）
 drizzle/                 マイグレーション
 tests/                   単体テスト（vitest）
+public/
+  photos/lumina-fuji/    LUMINA FUJI の物件写真（初期データで使用）
+  placeholders/          サンプル物件・代替用のイメージイラスト（scripts/images/generate.mjs で生成）
+  og.jpg                 SNS共有用画像（1200×630。差し替える場合も同じサイズ推奨）
+scripts/images/          イメージイラストの描画スクリプト（Playwright + Canvas）
 ```
+
+## 写真について
+- **LUMINA FUJI** の初期データは Airbnb 掲載内容と物件写真（`public/photos/lumina-fuji/`）に基づいています。写真は長辺2400px・メタデータ（位置情報を含む）削除済みです
+- サイトでは `next/image` が閲覧環境に合わせて AVIF / WebP に変換・縮小して配信します。全面表示のヒーロー画像は空のグラデーションが段にならないよう品質 85 で配信しています
+- 写真の差し替え・追加は管理画面の「物件 → 写真・動画」から行えます（R2 設定時はアップロード、未設定時は `/photos/...` や `https://...` のURLを指定）
+- 本番で Turso を使う場合、初期データは最初の起動時にのみ投入されます。既存DBの写真・文面は管理画面から更新してください
 
 ## 既知の制限・今後の課題
 - Airbnb ミラーリングは非公式な取得方法のため、安定運用には Beds24（Phase 2）または価格フィード（`feed`）を推奨

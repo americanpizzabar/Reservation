@@ -8,8 +8,7 @@ import { Reveal } from "@/components/site/reveal";
 import { Link } from "@/i18n/navigation";
 import { quoteStay } from "@/lib/booking/service";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
-import { isDemoMode } from "@/lib/env";
-import { getMediaForProperties, heroMedia, listPublishedProperties, localized, lowestNightlyPrice } from "@/lib/properties";
+import { createImagePicker, getMediaForProperties, heroMedia, isIllustration, listPublishedProperties, localized, lowestNightlyPrice } from "@/lib/properties";
 import { jsonLd, localeAlternates } from "@/lib/seo";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]">): Promise<Metadata> {
@@ -62,11 +61,15 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
     }),
   );
 
+  const illustrated = cards.filter((c) => isIllustration(c.image?.url)).map((c) => c.property.name);
   const query = searching ? new URLSearchParams({ checkIn: checkIn!, checkOut: checkOut!, adults: String(guests) }).toString() : undefined;
+  // 旗艦ヴィラの写真から、ヒーローと重ならないものを各セクションに割り当てる
+  const pickImage = createImagePicker(flagship ? (mediaMap.get(flagship.id) ?? []) : []);
+  const philosophyImage = pickImage("lighting", "view", "living");
   const sceneImages = {
-    stay: flagshipHero.night?.url ?? "/placeholders/fuji-night.svg",
-    studio: "/placeholders/facade.svg",
-    showroom: "/placeholders/living.svg",
+    stay: pickImage("dining", "view", "living"),
+    studio: pickImage("living", "exterior"),
+    showroom: pickImage("lighting", "living"),
   };
 
   const structured = {
@@ -130,7 +133,9 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
               </Reveal>
             ))}
           </div>
-          {isDemoMode() ? <p className="mt-10 text-right text-[0.7rem] text-fog">※ {t("demo.imageNote")}</p> : null}
+          {illustrated.length ? (
+            <p className="mt-10 text-right text-[0.7rem] text-fog">※ {t("demo.imageNoteFor", { names: illustrated.join(" / ") })}</p>
+          ) : null}
         </div>
       </section>
 
@@ -158,7 +163,7 @@ export default async function HomePage({ params, searchParams }: PageProps<"/[lo
           </Reveal>
           <Reveal className="md:col-span-7" delay={0.15}>
             <ParallaxImage
-              src={flagshipHero.night?.url ?? "/placeholders/living.svg"}
+              src={philosophyImage}
               alt={t("home.philosophyTitle")}
               className="aspect-[4/3] w-full"
             />

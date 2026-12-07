@@ -183,7 +183,7 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
                 <ActionForm action={addMediaAction} className="space-y-3" resetOnSuccess>
                   <input type="hidden" name="propertyId" value={property.id} />
                   <Field label="画像URL" hint="R2 未設定のためURLで登録します（サイト内パス /... または R2 公開URL）">
-                    <input name="url" required placeholder="/placeholders/fuji-day.svg" className={inputCls} />
+                    <input name="url" required placeholder="/photos/lumina-fuji/living-fuji.jpg" className={inputCls} />
                   </Field>
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="カテゴリ">

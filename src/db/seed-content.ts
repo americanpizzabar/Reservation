@@ -1,6 +1,7 @@
 /**
- * 初期データ（サンプル）。管理画面から自由に編集・差し替えできます。
- * 画像は /public/placeholders のイメージイラストです。実際の写真に差し替えてください。
+ * 初期データ。管理画面から自由に編集・差し替えできます。
+ * LUMINA FUJI は Airbnb 掲載内容と物件写真（/public/photos/lumina-fuji）に基づきます。
+ * LUMINA FOREST はマルチ物件構成を示すサンプルで、画像は /public/placeholders のイメージです。
  */
 import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
 import type { BookingPurpose, MediaCategory, NewProperty } from "./schema";
@@ -25,6 +26,7 @@ export type SeedAddon = {
   unitLabelEn?: string;
   maxQuantity?: number;
   purposes: BookingPurpose[];
+  isActive?: boolean;
 };
 
 export type SeedProperty = {
@@ -33,21 +35,23 @@ export type SeedProperty = {
   addons: SeedAddon[];
 };
 
-const FUJI_HOUSE_RULES_JA = `最終チェックインは20:00です
-最大宿泊人数は8名（乳幼児を含む）です
-室内は全面禁煙です（屋外の指定場所のみ喫煙可）
-22:00以降の屋外での会話・BBQはお控えください
-パーティー・イベント目的のご利用はお断りしております
+const FUJI_HOUSE_RULES_JA = `宿泊ゲストの定員は7名です（乳幼児を除く）。申告人数を超えるご宿泊が判明した場合は、違約金として宿泊料金の2倍を申し受けます
+建物内は全面禁煙です（ベイプ・電子タバコを含む）
+大量の香水・お香のご使用はお控えください。においが残り次のご予約に影響した場合は、損害金を申し受けます
+周囲には住宅が隣接しています。21:00〜7:00は大きな声での会話や音楽などをお控えください
 ペットの同伴はご遠慮ください
-ゴミは分別のうえ、指定の場所にお出しください`;
+玄関はスマートロックです。チェックイン・チェックアウトは無人で行っていただきます
+ゴミは館内のご案内に従って分別してください`;
 
-const FUJI_HOUSE_RULES_EN = `Latest check-in is 20:00
-Maximum 8 guests (including infants)
-No smoking indoors (designated outdoor area only)
-Please keep outdoor areas quiet after 22:00 (no BBQ after 22:00)
-Parties and events are not permitted
+const FUJI_HOUSE_RULES_EN = `Maximum 7 guests (infants not counted). If more guests stay than registered, a penalty of twice the stay price will be charged
+No smoking anywhere in the building (including vapes and e-cigarettes)
+Please avoid heavy perfume and do not burn incense. If lingering odours affect the next booking, we will charge for damages
+Houses stand nearby: please keep voices and music down between 21:00 and 7:00
 Pets are not allowed
-Please separate garbage and leave it at the designated place`;
+The front door has a smart lock; check-in and check-out are self-service
+Please sort your rubbish as explained in the house guide`;
+
+const FUJI_PHOTO = (name: string) => `/photos/lumina-fuji/${name}.jpg`;
 
 export const SEED_PROPERTIES: SeedProperty[] = [
   {
@@ -55,25 +59,26 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       id: "prop_lumina_fuji",
       slug: "lumina-fuji",
       name: "LUMINA FUJI",
-      taglineJa: "光が建築になり、富士が借景になる。",
-      taglineEn: "Where light becomes architecture, and Fuji becomes the view.",
+      taglineJa: "全室に富士を、灯りに太陽を。",
+      taglineEn: "Mt. Fuji from every room. Light as gentle as the sun.",
       descriptionJa:
-        "富士山を正面に望む高台に佇む、一棟貸しのプライベートヴィラ。建築家と照明デザイナーが手がけた空間は、朝は大開口いっぱいに富士の稜線を映し、夜は幾層にも重なる間接照明と暖炉の灯りが静かに包み込みます。ご家族やご友人と、景色と光を独り占めする滞在を。",
+        "山中湖・平野エリアの静かな森に佇む、2,000㎡の敷地の一棟貸切ヴィラ。リビングやダイニングはもちろん、すべての部屋から正面に富士山を望みます。朝日に染まる赤富士から夕暮れのシルエットまで、時間とともに表情を変える景色をお楽しみください。館内には太陽光に近い次世代の有機EL照明を全館採用。ブルーライトを抑えたやさしい光が、旅先でのくつろぎと心地よい眠りを支えます。最大7名まで、2LDK＋和室を完全貸切でご利用いただけます。",
       descriptionEn:
-        "A private, whole-house villa on a hillside facing Mt. Fuji. Designed by an architect and a lighting designer, the house frames the mountain ridge through full-height glass by day, and wraps you in layered indirect light and firelight by night. The view and the light are yours alone.",
-      locationJa: "山梨県・富士山麓",
-      locationEn: "Mt. Fuji area, Yamanashi",
+        "A whole-house private villa on a 2,000㎡ plot in the quiet woods of Hirano, Lake Yamanaka. Mt. Fuji stands directly ahead from every room, not just the living and dining spaces. From the red glow of sunrise to its silhouette at dusk, the mountain changes with every hour. The whole house is lit with next-generation OLED lighting: a soft, sun-like light with reduced blue light that helps you unwind and sleep well. Up to 7 guests, with two bedrooms, a Japanese-style room and an open living, dining and kitchen all to yourselves.",
+      locationJa: "山梨県・山中湖村",
+      locationEn: "Lake Yamanaka, Yamanashi",
       entityName: "LUMINA合同会社（サンプル）",
       entityType: "corporation",
       invoiceRegistrationNumber: "T1234567890123",
       issueQualifiedInvoice: true,
       licenseType: "minpaku",
-      licenseNumber: "M190000000（サンプル）",
-      address: "山梨県南都留郡富士河口湖町（詳細住所はご予約確定後にご案内します）",
-      addressEn: "Fujikawaguchiko, Minamitsuru-gun, Yamanashi (exact address shared after booking)",
-      latitude: 35.5134,
-      longitude: 138.7547,
-      maxGuests: 8,
+      licenseNumber: "M190059704",
+      address: "山梨県南都留郡山中湖村平野（詳細住所はご予約確定後にご案内します）",
+      addressEn: "Hirano, Yamanakako, Minamitsuru-gun, Yamanashi (exact address shared after booking)",
+      // 周辺の目安（正確な位置は公開しない）
+      latitude: 35.42,
+      longitude: 138.91,
+      maxGuests: 7,
       bedrooms: 3,
       beds: 5,
       bathrooms: 2,
@@ -89,36 +94,40 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       cancellationPolicy: DEFAULT_CANCELLATION_POLICY,
       amenities: [
         "fuji_view",
+        "oled_lighting",
+        "premium_mattress",
         "wifi",
         "kitchen",
-        "bbq",
-        "fireplace",
-        "parking",
+        "dishwasher",
+        "coffee",
+        "tv",
         "washer",
         "aircon",
-        "floor_heating",
-        "projector",
-        "workspace",
+        "bathtub",
+        "parking",
+        "lake_access",
         "self_checkin",
       ],
-      featureTagsJa: ["富士山ビュー", "建築家設計", "照明デザイン", "BBQテラス", "暖炉"],
-      featureTagsEn: ["Mt. Fuji view", "Architect-designed", "Lighting design", "BBQ terrace", "Fireplace"],
+      featureTagsJa: ["全室富士山ビュー", "全館有機EL照明", "一棟貸切", "最大7名", "無料駐車場5台"],
+      featureTagsEn: ["Mt. Fuji from every room", "OLED lighting throughout", "Whole-house rental", "Up to 7 guests", "Free parking for 5 cars"],
       houseRulesJa: FUJI_HOUSE_RULES_JA,
       houseRulesEn: FUJI_HOUSE_RULES_EN,
       checkinGuideJa:
-        "チェックイン当日の0:00から、このページに玄関スマートロックの暗証番号（PIN）が表示されます。15:00以降に暗証番号を入力してご入室ください。駐車場は建物前に3台分ございます。",
+        "玄関はスマートロックです。チェックイン当日の0:00から、このページに暗証番号（PIN）が表示されます。15:00以降に暗証番号を入力してご入室ください。敷地内に無料駐車場が5台分ございます。",
       checkinGuideEn:
-        "Your smart-lock PIN appears on this page from 0:00 on your arrival day. Enter it at the front door after 15:00. Parking for 3 cars is available in front of the house.",
-      accessJa: "中央自動車道「河口湖IC」より車で約15分。富士急行線「河口湖駅」よりタクシーで約10分。",
-      accessEn: "About 15 minutes by car from Kawaguchiko IC (Chuo Expressway), or 10 minutes by taxi from Kawaguchiko Station.",
+        "The front door has a smart lock. Your PIN appears on this page from 0:00 on your arrival day; enter it at the door after 15:00. Free on-site parking is available for 5 cars.",
+      accessJa:
+        "山中湖ICより車で約15分。平野の浜、石割神社、忍野八海、富士急ハイランドなどの人気スポットへも好アクセスです。",
+      accessEn:
+        "About 15 minutes by car from Yamanakako IC. Hirano Beach, Ishiwari Shrine, Oshino Hakkai and Fuji-Q Highland are all within easy reach.",
       studioInfoJa:
-        "建築・照明・富士山の景観を生かした商用撮影（スチール／ムービー）にご利用いただけます。広告・カタログ・MV・ドラマなどの実績に対応。宿泊とセットのロケ利用は予約フローで「撮影・ロケ」を選択、日帰りの撮影はお問い合わせください。",
+        "全室から望む富士山と、有機EL照明がつくるやわらかな光。広告・カタログ・MV・ドラマなどのスチール／ムービー撮影にご利用いただけます。宿泊を伴うロケは予約フローで「撮影・ロケ」を選択、日帰りの撮影はお問い合わせください。",
       studioInfoEn:
-        "Available for commercial stills and film shoots that make use of the architecture, lighting and Mt. Fuji views — ads, catalogs, music videos and drama. Choose “Photo & Film” in the booking flow for shoots with an overnight stay, or contact us for day-use shoots.",
+        "Mt. Fuji from every room and the soft glow of OLED lighting. Available for commercial stills and film: ads, catalogues, music videos and drama. Choose “Photo & Film” in the booking flow for shoots with an overnight stay, or contact us for day-use shoots.",
       showroomInfoJa:
-        "照明メーカー・設計事務所・施主様向けに、建築照明の体験見学（約60分）を承っています。昼と夜で表情を変える光の演出を実空間でご体感ください。ご希望の日時をお問い合わせください。",
+        "全館に採用した有機EL照明を、実際の住空間で体感いただける見学プラン（約60分）です。照明メーカー・設計事務所・施主様向けに、昼と夜で異なる光の表情をご案内します。ご希望の日時をお問い合わせください。",
       showroomInfoEn:
-        "We offer 60-minute architectural lighting tours for lighting manufacturers, design firms and homeowners. Experience how the light transforms the space from day to night. Send us your preferred date.",
+        "A 60-minute tour of the OLED lighting used throughout the house, experienced in a real home. For lighting manufacturers, design firms and homeowners: see how the light changes from day to night. Send us your preferred date.",
       syncProvider: "mock",
       externalPropertyId: "mock:52000:22000",
       isPublished: true,
@@ -126,35 +135,32 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       sortOrder: 1,
     },
     media: [
-      { url: "/placeholders/fuji-day.svg", category: "exterior", isHero: true, altJa: "富士山を望む外観（日中）", altEn: "Exterior facing Mt. Fuji by day" },
-      { url: "/placeholders/fuji-night.svg", category: "exterior", isHero: true, altJa: "夜の照明に浮かぶ外観", altEn: "The villa glowing at night" },
-      { url: "/placeholders/living.svg", category: "living", altJa: "間接照明のリビング", altEn: "Living room with indirect lighting" },
-      { url: "/placeholders/facade.svg", category: "exterior", altJa: "ライン照明のファサード", altEn: "Facade with linear lighting" },
-      { url: "/placeholders/bedroom.svg", category: "bedroom", altJa: "ベッドルーム", altEn: "Bedroom" },
-      { url: "/placeholders/bbq.svg", category: "bbq", altJa: "BBQテラスと焚き火", altEn: "BBQ terrace and fire pit" },
-      { url: "/placeholders/view.svg", category: "view", altJa: "大開口から望む富士山", altEn: "Mt. Fuji through the panoramic window" },
+      { url: FUJI_PHOTO("living-fuji"), category: "living", isHero: true, altJa: "リビングの大開口から望む富士山", altEn: "Mt. Fuji framed by the living room's full-height glass" },
+      { url: FUJI_PHOTO("exterior-dusk"), category: "exterior", isHero: true, altJa: "夕暮れに灯る外観", altEn: "The villa at dusk, lit from within" },
+      { url: FUJI_PHOTO("dining-table-fuji"), category: "dining", altJa: "テーブル越しに望む富士山", altEn: "Mt. Fuji beyond the dining table" },
+      { url: FUJI_PHOTO("living-room"), category: "living", altJa: "開放感のあるリビング", altEn: "The open-plan living room" },
+      { url: FUJI_PHOTO("oled-wall-light"), category: "lighting", altJa: "有機EL照明のブラケットライト", altEn: "OLED wall lights" },
+      { url: FUJI_PHOTO("dining-room"), category: "dining", altJa: "富士山を望むダイニング", altEn: "Dining room facing Mt. Fuji" },
+      { url: FUJI_PHOTO("living-fuji-2"), category: "living", altJa: "富士山を望むリビング", altEn: "Living room facing Mt. Fuji" },
+      { url: FUJI_PHOTO("oled-ceiling"), category: "lighting", altJa: "木ルーバー天井と有機EL照明", altEn: "Timber louvre ceiling with OLED lighting" },
+      { url: FUJI_PHOTO("kitchen"), category: "dining", altJa: "アイランドキッチン", altEn: "Island kitchen" },
+      { url: FUJI_PHOTO("glass-fuji"), category: "view", altJa: "グラス越しの富士山", altEn: "Mt. Fuji through a wine glass" },
+      { url: FUJI_PHOTO("bedroom-1"), category: "bedroom", altJa: "寝室1（シングル2・セミダブル1）", altEn: "Bedroom 1 (2 singles, 1 semi-double)" },
+      { url: FUJI_PHOTO("bedroom-1-fuji"), category: "bedroom", altJa: "ベッドから望む富士山", altEn: "Mt. Fuji from the bed" },
+      { url: FUJI_PHOTO("bedroom-2"), category: "bedroom", altJa: "寝室2（シングル2）", altEn: "Bedroom 2 (2 singles)" },
+      { url: FUJI_PHOTO("bedroom-3"), category: "bedroom", altJa: "寝室3（床置きマットレス2）", altEn: "Bedroom 3 (2 floor mattresses)" },
+      { url: FUJI_PHOTO("bath-vanity"), category: "bath", altJa: "ゆったりとした洗面台", altEn: "Spacious vanity" },
+      { url: FUJI_PHOTO("bath-tub"), category: "bath", altJa: "浴槽付きのバスルーム", altEn: "Bathroom with a bathtub" },
+      { url: FUJI_PHOTO("entrance-fuji"), category: "view", altJa: "玄関から望む富士山", altEn: "Mt. Fuji framed from the entrance" },
+      { url: FUJI_PHOTO("balcony-fuji"), category: "view", altJa: "バルコニーから望む富士山", altEn: "Mt. Fuji from the balcony" },
+      { url: FUJI_PHOTO("dusk-fuji"), category: "view", altJa: "夕暮れの富士山", altEn: "Mt. Fuji at dusk" },
+      { url: FUJI_PHOTO("diamond-fuji"), category: "view", altJa: "山頂に陽が沈むダイヤモンド富士", altEn: "Diamond Fuji: the sun setting on the summit" },
+      { url: FUJI_PHOTO("sunset-fuji"), category: "view", altJa: "夕焼けに染まる富士山", altEn: "Mt. Fuji against a blazing sunset" },
+      { url: FUJI_PHOTO("exterior-day"), category: "exterior", altJa: "2,000㎡の敷地に建つ外観", altEn: "The villa on its 2,000㎡ plot" },
+      { url: FUJI_PHOTO("exterior-fuji"), category: "exterior", altJa: "富士山と外観", altEn: "The villa with Mt. Fuji" },
+      { url: FUJI_PHOTO("sign"), category: "exterior", altJa: "エントランスのサイン", altEn: "Entrance sign" },
     ],
     addons: [
-      {
-        key: "bbq",
-        nameJa: "BBQ機材セット",
-        nameEn: "BBQ grill set",
-        descriptionJa: "グリル・炭・着火剤・トング・網を準備します",
-        descriptionEn: "Grill, charcoal, starter, tongs and grate prepared for you",
-        price: 8800,
-        pricingType: "per_stay",
-        purposes: ["stay", "studio"],
-      },
-      {
-        key: "firewood",
-        nameJa: "焚き火・薪セット",
-        nameEn: "Fire pit & firewood",
-        descriptionJa: "テラスの焚き火台と薪（約2時間分）",
-        descriptionEn: "Terrace fire pit and firewood (about 2 hours)",
-        price: 3300,
-        pricingType: "per_stay",
-        purposes: ["stay"],
-      },
       {
         key: "early",
         nameJa: "アーリーチェックイン（13:00〜）",
@@ -197,6 +203,18 @@ export const SEED_PROPERTIES: SeedProperty[] = [
         unitLabelEn: "hours",
         maxQuantity: 12,
         purposes: ["studio"],
+      },
+      {
+        // 物件にBBQ設備はないため初期状態は停止中。機材を用意できる場合に管理画面から公開してください
+        key: "bbq",
+        nameJa: "BBQ機材セット",
+        nameEn: "BBQ grill set",
+        descriptionJa: "グリル・炭・着火剤・トング・網を準備します",
+        descriptionEn: "Grill, charcoal, starter, tongs and grate prepared for you",
+        price: 8800,
+        pricingType: "per_stay",
+        purposes: ["stay", "studio"],
+        isActive: false,
       },
     ],
   },
@@ -265,11 +283,11 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       sortOrder: 2,
     },
     media: [
-      { url: "/placeholders/forest-day.svg", category: "exterior", isHero: true, altJa: "森に佇む外観", altEn: "Exterior in the forest" },
-      { url: "/placeholders/forest-night.svg", category: "exterior", isHero: true, altJa: "星空と灯り", altEn: "Starry night and warm light" },
-      { url: "/placeholders/sauna.svg", category: "bbq", altJa: "バレルサウナ", altEn: "Barrel sauna" },
-      { url: "/placeholders/living.svg", category: "living", altJa: "リビング", altEn: "Living room" },
-      { url: "/placeholders/bedroom.svg", category: "bedroom", altJa: "ベッドルーム", altEn: "Bedroom" },
+      { url: "/placeholders/forest-day.jpg", category: "exterior", isHero: true, altJa: "森に佇む外観", altEn: "Exterior in the forest" },
+      { url: "/placeholders/forest-night.jpg", category: "exterior", isHero: true, altJa: "星空と灯り", altEn: "Starry night and warm light" },
+      { url: "/placeholders/sauna.jpg", category: "bbq", altJa: "バレルサウナ", altEn: "Barrel sauna" },
+      { url: "/placeholders/living.jpg", category: "living", altJa: "リビング", altEn: "Living room" },
+      { url: "/placeholders/bedroom.jpg", category: "bedroom", altJa: "ベッドルーム", altEn: "Bedroom" },
     ],
     addons: [
       {

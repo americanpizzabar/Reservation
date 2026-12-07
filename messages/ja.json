@@ -57,7 +57,8 @@
   },
   "demo": {
     "banner": "デモ環境です。表示中の物件・料金・予約はサンプルで、実際の請求や宿泊は発生しません。",
-    "imageNote": "画像はイメージイラストです"
+    "imageNote": "画像はイメージイラストです",
+    "imageNoteFor": "{names} の画像はイメージイラストです"
   },
   "home": {
     "eyebrow": "Private Villas · Mt. Fuji",
@@ -76,8 +77,8 @@
     "tooManyGuests": "ご希望人数（{count}名）は定員を超えています",
     "philosophyEyebrow": "Philosophy",
     "philosophyTitle": "光で、記憶をデザインする。",
-    "philosophyBody1": "夕暮れ、富士の稜線が藍に沈むころ、建築に仕込まれたライン照明が静かに灯ります。LUMINA は、光の移ろいそのものを体験として設計したプライベートヴィラです。",
-    "philosophyBody2": "昼は大開口から雄大な山容を、夜は間接照明と焚き火の揺らぎを。誰にも邪魔されない時間のために、ホテルのようなサービスではなく、完成された「空間」をご用意しました。",
+    "philosophyBody1": "夕暮れ、富士の稜線が藍に沈むころ、館内の有機EL照明が太陽の名残のようにやわらかく灯ります。LUMINA は、光の移ろいそのものを体験として設計したプライベートヴィラです。",
+    "philosophyBody2": "昼はすべての部屋から正面に富士を、夜はブルーライトを抑えたやさしい光を。誰にも邪魔されない時間のために、ホテルのようなサービスではなく、完成された「空間」をご用意しました。",
     "philosophyStat1": "一棟貸し切り",
     "philosophyStat2": "公式サイト限定価格",
     "philosophyStat3": "スマートチェックイン",
@@ -103,10 +104,13 @@
     "galleryEyebrow": "Gallery",
     "galleryAll": "すべて",
     "cat_exterior": "外観",
-    "cat_living": "リビング・照明",
-    "cat_bedroom": "ベッドルーム",
-    "cat_bbq": "BBQ・ガーデン",
     "cat_view": "眺望",
+    "cat_living": "リビング",
+    "cat_lighting": "照明",
+    "cat_dining": "キッチン・ダイニング",
+    "cat_bedroom": "ベッドルーム",
+    "cat_bath": "バスルーム",
+    "cat_bbq": "アウトドア",
     "aboutEyebrow": "About",
     "scenesEyebrow": "Scenes",
     "amenities": "設備・アメニティ",
