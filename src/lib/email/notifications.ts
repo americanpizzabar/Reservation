@@ -6,12 +6,12 @@ import { CancellationEmail } from "@/emails/cancellation";
 import { InquiryEmail } from "@/emails/inquiry";
 import { OwnerBookingEmail } from "@/emails/owner-booking";
 import { SyncAlertEmail } from "@/emails/sync-alert";
+import { localePrefix } from "@/i18n/routing";
 import { env, getSiteUrl } from "@/lib/env";
 import { sendEmail } from "./send";
 
 export function portalUrl(booking: Pick<Booking, "bookingCode" | "accessToken" | "locale">): string {
-  const prefix = booking.locale === "en" ? "/en" : "";
-  return `${getSiteUrl()}${prefix}/stays/${booking.bookingCode}?t=${encodeURIComponent(booking.accessToken)}`;
+  return `${getSiteUrl()}${localePrefix(booking.locale)}/stays/${booking.bookingCode}?t=${encodeURIComponent(booking.accessToken)}`;
 }
 
 function ownerRecipients(property?: Property | null): string[] {

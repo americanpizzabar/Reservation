@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { routing } from "@/i18n/routing";
 import { getSiteUrl } from "@/lib/env";
 import { LEGAL_DOCS } from "@/lib/legal-content";
 import { listPublishedProperties } from "@/lib/properties";
@@ -10,10 +11,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const site = getSiteUrl();
   const villas = await listPublishedProperties();
   const entry = (path: string, priority: number, lastModified?: Date): MetadataRoute.Sitemap[number] => ({
-    url: `${site}${localizedPath(path, "ja")}`,
+    url: `${site}${localizedPath(path, routing.defaultLocale)}`,
     lastModified,
     priority,
-    alternates: { languages: { ja: `${site}${localizedPath(path, "ja")}`, en: `${site}${localizedPath(path, "en")}` } },
+    alternates: { languages: Object.fromEntries(routing.locales.map((l) => [l, `${site}${localizedPath(path, l)}`])) },
   });
   return [
     entry("/", 1),

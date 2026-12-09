@@ -37,5 +37,14 @@ export const bundledMigrations: BundledMigration[] = [
       "\nCREATE TABLE `verification` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`identifier` text NOT NULL,\n\t`value` text NOT NULL,\n\t`expires_at` integer NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n",
       "\nCREATE INDEX `verification_identifier_idx` ON `verification` (`identifier`);"
     ]
+  },
+  {
+    "tag": "0001_min_nights_override",
+    "folderMillis": 1796847356546,
+    "hash": "c7716d3bc8a86d06fcc4bc3353c9c4fb271c3341aba19ef34e43121cd3969d0e",
+    "sql": [
+      "ALTER TABLE `daily_inventory_rates` ADD `min_nights_override` integer;",
+      "\n-- デモ用の疑似同期データが生成していた最低泊数（土曜・祝前日など2泊）を消去\nUPDATE `daily_inventory_rates` SET `min_nights` = NULL WHERE `source` = 'mock';"
+    ]
   }
 ];

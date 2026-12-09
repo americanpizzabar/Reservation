@@ -1,5 +1,5 @@
 import { addDays, dayOfWeek, eachDay, type ISODate } from "@/lib/dates";
-import { isJapaneseHoliday, isPeakNight } from "@/lib/holidays";
+import { isPeakNight } from "@/lib/holidays";
 import type { ChannelSyncAdapter, ChannelRatesResult, ChannelQuoteResult } from "./types";
 
 /**
@@ -41,28 +41,31 @@ export function mockNightPrice(externalId: string, date: ISODate): number {
   return Math.round(price / 100) * 100;
 }
 
-/** 「Airbnb側で予約済み」の日を決定的に生成（2〜4泊の塊） */
+/** 予約済みブロックの走査を常にこの日から始める（取得範囲によって結果が変わらないように固定） */
+const BOOKED_WALK_ANCHOR: ISODate = "2024-01-01";
+
+/**
+ * 「Airbnb側で予約済み」の日を決定的に生成（2〜4泊の塊）。
+ * 走査の起点を固定しているため、カレンダー同期・決済前のライブ検証など
+ * どの期間で問い合わせても、同じ日付は常に同じ空き状況になる。
+ */
 export function mockAirbnbBookedNights(externalId: string, from: ISODate, to: ISODate): Set<ISODate> {
   const booked = new Set<ISODate>();
-  let cursor = from;
+  let cursor = from < BOOKED_WALK_ANCHOR ? from : BOOKED_WALK_ANCHOR;
   while (cursor <= to) {
     const r = hash(`${externalId}|blk|${cursor}`);
     if (r < 0.11) {
       const len = 2 + Math.floor(hash(`${externalId}|len|${cursor}`) * 3);
-      for (let i = 0; i < len; i++) booked.add(addDays(cursor, i));
+      for (let i = 0; i < len; i++) {
+        const night = addDays(cursor, i);
+        if (night >= from && night <= to) booked.add(night);
+      }
       cursor = addDays(cursor, len + 2);
     } else {
       cursor = addDays(cursor, 1);
     }
   }
   return booked;
-}
-
-export function mockMinNights(date: ISODate): number {
-  const md = date.slice(5);
-  if ((md >= "12-29" || md <= "01-03") || (md >= "04-29" && md <= "05-05") || (md >= "08-08" && md <= "08-16")) return 2;
-  if (dayOfWeek(date) === 6 || isJapaneseHoliday(addDays(date, 1))) return 2;
-  return 1;
 }
 
 export class MockChannelAdapter implements ChannelSyncAdapter {
@@ -83,7 +86,8 @@ export class MockChannelAdapter implements ChannelSyncAdapter {
         date,
         price: mockNightPrice(id, date),
         available: !booked.has(date),
-        minNights: mockMinNights(date),
+        // デモでは最低泊数の制約を付けない（物件の既定値・管理画面の設定に従う）
+        minNights: null,
       })),
     };
   }
@@ -102,7 +106,7 @@ export class MockChannelAdapter implements ChannelSyncAdapter {
       available,
       accommodationTotal: total,
       cleaningFee: parseMockId(id).cleaning,
-      minNights: mockMinNights(checkIn),
+      minNights: null,
       message: "mock",
     };
   }

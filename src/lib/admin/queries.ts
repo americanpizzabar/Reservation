@@ -14,7 +14,7 @@ import {
   type Property,
 } from "@/db/schema";
 import { addDays, addMonths, eachDay, firstOfMonth, lastOfMonth, todayInTokyo, type ISODate } from "@/lib/dates";
-import { nightStatus, priceForNight, type NightStatus, type PriceSource } from "@/lib/pricing";
+import { effectiveMinNights, nightStatus, priceForNight, type NightStatus, type PriceSource } from "@/lib/pricing";
 import { getInventoryRows, pricingSettings, toInventoryLike, toNightRateInput } from "@/lib/properties";
 
 export async function listAllProperties(): Promise<Property[]> {
@@ -250,7 +250,10 @@ export type AdminCalendarDay = {
   source: PriceSource;
   syncedPrice: number | null;
   overridePrice: number | null;
-  minNights: number | null;
+  /** 実際に適用される最低泊数（手動設定 ＞ 同期値 ＞ 物件既定） */
+  minNights: number;
+  /** 適用中の最低泊数の出どころ */
+  minNightsSource: "manual" | "synced" | "default";
   status: NightStatus;
   ownerBlocked: boolean;
   icalBlocked: boolean;
@@ -284,7 +287,8 @@ export async function adminCalendarMonth(property: Property, month: ISODate): Pr
       source: p.source,
       syncedPrice: row?.syncedPrice ?? null,
       overridePrice: row?.overridePrice ?? null,
-      minNights: row?.minNights ?? null,
+      minNights: effectiveMinNights(row, property.minNightsDefault),
+      minNightsSource: row?.minNightsOverride != null ? "manual" : row?.minNights != null ? "synced" : "default",
       status,
       ownerBlocked: row?.ownerBlocked ?? false,
       icalBlocked: Boolean(row && !row.bookingId && (row.icalBlocked || !row.isAvailable)),

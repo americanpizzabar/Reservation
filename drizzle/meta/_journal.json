@@ -8,6 +8,13 @@
       "when": 1796568510296,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796847356546,
+      "tag": "0001_min_nights_override",
+      "breakpoints": true
     }
   ]
 }

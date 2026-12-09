@@ -3,7 +3,7 @@ import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { addons, dailyInventoryRates, properties, propertyMedia, type Addon, type Property, type PropertyMedia } from "@/db/schema";
 import { addDays, todayInTokyo, type ISODate } from "@/lib/dates";
-import { nightStatus, priceForNight, type InventoryRowLike, type NightRateInput, type PricingSettings } from "@/lib/pricing";
+import { effectiveMinNights, nightStatus, priceForNight, type InventoryRowLike, type NightRateInput, type PricingSettings } from "@/lib/pricing";
 
 export type InventoryRow = typeof dailyInventoryRates.$inferSelect;
 
@@ -94,9 +94,8 @@ export type CalendarDay = {
   status: "available" | "unavailable" | "past";
   price: number | null;
   basePrice: number | null;
+  /** この日にチェックインする場合の最低泊数 */
   minNights: number;
-  /** チェックイン不可でもチェックアウト日としては選択可能 */
-  checkoutOnly?: boolean;
 };
 
 /** 公開用カレンダー（日別の空き状況・算出済料金） */
@@ -108,7 +107,7 @@ export async function buildPublicCalendar(property: Property, from: ISODate, to:
   const days: CalendarDay[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const row = rows.get(d);
-    const minNights = row?.minNights ?? property.minNightsDefault;
+    const minNights = effectiveMinNights(row, property.minNightsDefault);
     if (d < today) {
       days.push({ date: d, status: "past", price: null, basePrice: null, minNights });
       continue;

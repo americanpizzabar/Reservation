@@ -13,6 +13,8 @@ import { getSiteUrl, isDemoMode } from "@/lib/env";
 import { listPublishedProperties } from "@/lib/properties";
 import "../globals.css";
 
+const OG_LOCALES: Record<string, string> = { en: "en_US", ja: "ja_JP" };
+
 export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "meta" });
@@ -27,7 +29,10 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
       siteName: t("siteName"),
       title: t("title"),
       description: t("description"),
-      locale: locale === "ja" ? "ja_JP" : "en_US",
+      locale: OG_LOCALES[locale] ?? "en_US",
+      alternateLocale: Object.entries(OG_LOCALES)
+        .filter(([l]) => l !== locale)
+        .map(([, og]) => og),
       images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "LUMINA — Private Villas · Mt. Fuji" }],
     },
     twitter: { card: "summary_large_image", title: t("title"), description: t("description") },

@@ -158,7 +158,10 @@ export const dailyInventoryRates = sqliteTable(
     isAvailable: integer("is_available", { mode: "boolean" }).notNull().default(true),
     icalBlocked: integer("ical_blocked", { mode: "boolean" }).notNull().default(false),
     ownerBlocked: integer("owner_blocked", { mode: "boolean" }).notNull().default(false),
+    /** チャネル同期で取り込んだ最低泊数（チェックイン日に適用。同期のたびに更新） */
     minNights: integer("min_nights"),
+    /** 管理画面で設定した最低泊数（同期値より優先。同期では上書きされない） */
+    minNightsOverride: integer("min_nights_override"),
     syncedPrice: integer("synced_price"),
     overridePrice: integer("override_price"),
     source: text("source", { enum: RATE_SOURCES }),

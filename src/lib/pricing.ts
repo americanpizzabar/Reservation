@@ -216,8 +216,20 @@ export type InventoryRowLike = {
   bookingId: string | null;
   holdBookingId: string | null;
   holdExpiresAt: Date | null;
+  /** チャネル同期で取り込んだ最低泊数 */
   minNights: number | null;
+  /** 管理画面で設定した最低泊数（同期値より優先） */
+  minNightsOverride?: number | null;
 };
+
+/** チェックイン日に適用される最低泊数：管理画面の設定 ＞ チャネル同期値 ＞ 物件の既定値 */
+export function effectiveMinNights(
+  row: Pick<InventoryRowLike, "minNights" | "minNightsOverride"> | undefined,
+  fallback: number,
+): number {
+  const value = row?.minNightsOverride ?? row?.minNights ?? fallback;
+  return Number.isInteger(value) && value >= 1 ? value : 1;
+}
 
 export function nightStatus(row: InventoryRowLike | undefined, now: Date, ignoreHoldFor?: string): NightStatus {
   if (!row) return "available";
@@ -267,7 +279,7 @@ export function validateStay(input: {
   if (input.adults < 1 || input.adults + input.children > input.maxGuests) {
     return { code: "max_guests", maxGuests: input.maxGuests };
   }
-  const minNights = input.rows.get(input.checkIn)?.minNights ?? input.minNightsDefault;
+  const minNights = effectiveMinNights(input.rows.get(input.checkIn), input.minNightsDefault);
   if (nights < minNights) return { code: "min_nights", minNights };
   const unavailable = eachNight(input.checkIn, input.checkOut).filter(
     (d) => nightStatus(input.rows.get(d), input.now, input.ignoreHoldFor) !== "available",

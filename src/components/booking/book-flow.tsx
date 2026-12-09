@@ -9,6 +9,7 @@ import { Checkbox, Field, Textarea } from "@/components/ui/field";
 import { AvailabilityCalendar } from "@/components/villa/availability-calendar";
 import { Stepper } from "@/components/villa/booking-card";
 import { Link, useRouter } from "@/i18n/navigation";
+import { localePrefix } from "@/i18n/routing";
 import { formatShortDate, nightsBetween } from "@/lib/calendar-utils";
 import { countryOptions } from "@/lib/countries";
 import { formatJPY } from "@/lib/money";
@@ -16,6 +17,7 @@ import type { PriceBreakdown } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { emptyGuest, GuestForm, needsPassport, type GuestFormState } from "./guest-form";
 import { HoldTimer } from "./hold-timer";
+import { forgetPendingCheckout, releasePendingCheckout, rememberPendingCheckout } from "./pending-checkout";
 import { PriceSummary } from "./price-summary";
 import { StripePayment } from "./stripe-payment";
 import { errorMessageArgs, useQuote } from "./use-quote";
@@ -198,6 +200,7 @@ export function BookFlow(props: Props) {
         return;
       }
       setCheckout(data as CheckoutData);
+      rememberPendingCheckout({ id: (data as CheckoutData).bookingId, token: (data as CheckoutData).accessToken });
       setExpired(false);
       setStep(3);
     } catch {
@@ -217,6 +220,7 @@ export function BookFlow(props: Props) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: checkout.accessToken, paymentIntentId }),
     }).catch(() => undefined);
+    forgetPendingCheckout();
     router.push(completeUrl(checkout));
   }
 
@@ -231,6 +235,7 @@ export function BookFlow(props: Props) {
         body: JSON.stringify({ token: checkout.accessToken }),
       });
       if (!res.ok) throw new Error(String(res.status));
+      forgetPendingCheckout();
       router.push(completeUrl(checkout));
     } catch {
       setPaying(false);
@@ -239,6 +244,13 @@ export function BookFlow(props: Props) {
   }
 
   const onExpire = useCallback(() => setExpired(true), []);
+
+  /** 決済画面から入力へ戻る：仮押さえを即時解放（日程を選び直す際に自分の仮押さえで満室扱いにならないように） */
+  const backToDetails = useCallback(() => {
+    void releasePendingCheckout();
+    setExpired(false);
+    setStep(2);
+  }, []);
   const breakdown = step === 3 && checkout ? checkout.breakdown : q?.breakdown;
   const steps = [t("booking.step1"), t("booking.step2"), t("booking.step3")];
   const mobileTotal =
@@ -486,7 +498,7 @@ export function BookFlow(props: Props) {
               {expired ? (
                 <div className="border border-danger/40 p-6">
                   <p className="text-sm text-danger">{t("booking.holdExpired")}</p>
-                  <Button variant="outline" className="mt-6" onClick={() => setStep(2)}>
+                  <Button variant="outline" className="mt-6" onClick={backToDetails}>
                     {t("booking.restart")}
                   </Button>
                 </div>
@@ -505,7 +517,7 @@ export function BookFlow(props: Props) {
                         clientSecret={checkout.clientSecret}
                         locale={locale}
                         amountLabel={formatJPY(checkout.breakdown.grandTotal, locale)}
-                        returnUrl={`${window.location.origin}${locale === "en" ? "/en" : ""}${completeUrl(checkout)}`}
+                        returnUrl={`${window.location.origin}${localePrefix(locale)}${completeUrl(checkout)}`}
                         onSucceeded={onStripeSucceeded}
                       />
                     ) : (
@@ -530,7 +542,7 @@ export function BookFlow(props: Props) {
                     ) : null}
                   </div>
                   {formError ? <p className="text-sm text-danger">{formError}</p> : null}
-                  <Button variant="ghost" onClick={() => setStep(2)} disabled={paying}>
+                  <Button variant="ghost" onClick={backToDetails} disabled={paying}>
                     ← {t("booking.editDetails")}
                   </Button>
                 </>

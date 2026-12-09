@@ -26,8 +26,8 @@ const OP_LABEL = {
   clearOverride: "料金上書き解除",
   block: "オーナーブロック",
   unblock: "ブロック解除",
-  minNights: "最低泊数設定",
-  clearMinNights: "最低泊数解除",
+  minNights: "最低泊数設定（手動）",
+  clearMinNights: "最低泊数の手動設定を解除",
 } as const;
 
 /** 管理カレンダー：日付範囲（両端を含む）に料金上書き・ブロック・最低泊数を設定 */
@@ -62,12 +62,13 @@ export async function updateCalendarAction(_prev: ActionResult, formData: FormDa
     case "minNights": {
       const n = Number(parsed.data.minNights);
       if (!Number.isInteger(n) || n < 1 || n > 30) return fail("最低泊数は1〜30で入力してください");
-      patch = { minNights: n };
+      // 同期値（min_nights）とは別の列に保存し、Airbnb 同期で上書きされないようにする
+      patch = { minNightsOverride: n };
       detail = `${n}泊`;
       break;
     }
     case "clearMinNights":
-      patch = { minNights: null };
+      patch = { minNightsOverride: null };
       break;
   }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyMultiplier,
   computeBreakdown,
+  effectiveMinNights,
   nightStatus,
   priceForNight,
   validateStay,
@@ -152,5 +153,35 @@ describe("nightStatus / validateStay", () => {
       code: "unavailable",
       dates: ["2027-01-11"],
     });
+  });
+});
+
+describe("effectiveMinNights", () => {
+  it("prefers the admin override, then the synced value, then the property default", () => {
+    expect(effectiveMinNights(undefined, 1)).toBe(1);
+    expect(effectiveMinNights(row({ date: "2027-01-10" }), 2)).toBe(2);
+    expect(effectiveMinNights(row({ date: "2027-01-10", minNights: 3 }), 1)).toBe(3);
+    // Airbnb 側が2泊以上でも、管理画面で1泊を設定すれば1泊から予約できる
+    expect(effectiveMinNights(row({ date: "2027-01-10", minNights: 2, minNightsOverride: 1 }), 1)).toBe(1);
+    expect(effectiveMinNights(row({ date: "2027-01-10", minNights: 1, minNightsOverride: 4 }), 1)).toBe(4);
+  });
+
+  it("never returns less than one night", () => {
+    expect(effectiveMinNights(row({ date: "2027-01-10", minNights: 0 }), 1)).toBe(1);
+  });
+
+  it("is used by validateStay", () => {
+    const base = {
+      adults: 2,
+      children: 0,
+      maxGuests: 6,
+      minNightsDefault: 1,
+      today: "2027-01-01",
+      now: new Date("2027-01-01T00:00:00Z"),
+    };
+    const synced2 = new Map([["2027-01-16", row({ date: "2027-01-16", minNights: 2 })]]);
+    expect(validateStay({ ...base, rows: synced2, checkIn: "2027-01-16", checkOut: "2027-01-17" })).toEqual({ code: "min_nights", minNights: 2 });
+    const overridden = new Map([["2027-01-16", row({ date: "2027-01-16", minNights: 2, minNightsOverride: 1 })]]);
+    expect(validateStay({ ...base, rows: overridden, checkIn: "2027-01-16", checkOut: "2027-01-17" })).toBeNull();
   });
 });

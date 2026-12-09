@@ -1,13 +1,17 @@
-/** 言語別URL（日本語はプレフィックスなし、英語は /en） */
+import { localePrefix, routing } from "@/i18n/routing";
+
+/** 言語別URL（既定の英語はプレフィックスなし、日本語は /ja） */
 export function localizedPath(path: string, locale: string): string {
-  if (locale === "ja") return path;
-  return path === "/" ? "/en" : `/en${path}`;
+  const prefix = localePrefix(locale);
+  if (!prefix) return path;
+  return path === "/" ? prefix : `${prefix}${path}`;
 }
 
 export function localeAlternates(path: string, locale: string) {
+  const languages: Record<string, string> = Object.fromEntries(routing.locales.map((l) => [l, localizedPath(path, l)]));
   return {
     canonical: localizedPath(path, locale),
-    languages: { ja: localizedPath(path, "ja"), en: localizedPath(path, "en"), "x-default": localizedPath(path, "ja") },
+    languages: { ...languages, "x-default": localizedPath(path, routing.defaultLocale) },
   };
 }
 

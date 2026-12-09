@@ -3,11 +3,13 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { releasePendingCheckout } from "@/components/booking/pending-checkout";
 import {
   addDaysISO,
   addMonthsISO,
   compactYen,
   formatMonthTitle,
+  formatShortDate,
   monthEnd,
   monthGrid,
   monthStart,
@@ -35,6 +37,10 @@ type Props = {
 };
 
 const BOOKING_WINDOW_DAYS = 365;
+const MAX_STAY_NIGHTS = 30;
+
+/** チェックアウト日として見たときの状態（チェックイン日選択済み・チェックアウト未選択のときのみ） */
+type CheckoutState = "ok" | "tooShort" | "blocked";
 
 export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange, minNightsDefault, className }: Props) {
   const t = useTranslations("calendar");
@@ -60,6 +66,8 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
       setLoading(true);
       setFailed(false);
       try {
+        // 決済画面から離れた手続きの仮押さえが残っていれば先に解放（自分の仮押さえで満室表示にならないように）
+        await releasePendingCheckout();
         const res = await fetch(`/api/villas/${slug}/calendar?from=${from}&to=${to}`);
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as { days: CalendarDayData[] };
@@ -83,38 +91,73 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
     void load([...visibleMonths, addMonthsISO(cursor, 2), addMonthsISO(cursor, 3)]);
   }, [cursor, visibleMonths, load]);
 
-  const isNightAvailable = useCallback((date: string) => days.get(date)?.status === "available", [days]);
+  const isNightAvailable = useCallback(
+    (date: string) => date >= today && date <= lastDate && days.get(date)?.status === "available",
+    [days, today, lastDate],
+  );
 
+  /** その日にチェックインする場合の最低泊数 */
   const minNightsFor = useCallback((date: string) => days.get(date)?.minNights ?? minNightsDefault, [days, minNightsDefault]);
 
-  /** checkIn から date までの全泊が空いているか（date はチェックアウト日） */
-  const canCheckOutOn = useCallback(
+  /**
+   * その日をチェックイン日にできるか：当日が空室で、かつ最低泊数ぶん連続して空いていること。
+   * （最低泊数を満たせない日を選ばせると、チェックアウト日を一つも選べず操作が行き詰まるため）
+   * 未読込の日は空室とみなす（読込後に再判定される）。
+   */
+  const canCheckInOn = useCallback(
     (date: string) => {
-      if (!checkIn || date <= checkIn) return false;
-      const nights = nightsBetween(checkIn, date);
-      if (nights < minNightsFor(checkIn) || nights > 30) return false;
-      for (let d = checkIn; d < date; d = addDaysISO(d, 1)) {
-        if (!isNightAvailable(d)) return false;
+      if (!isNightAvailable(date)) return false;
+      const min = minNightsFor(date);
+      for (let i = 1; i < min; i++) {
+        const info = days.get(addDaysISO(date, i));
+        if (info && info.status !== "available") return false;
       }
       return true;
     },
-    [checkIn, isNightAvailable, minNightsFor],
+    [days, isNightAvailable, minNightsFor],
   );
 
   const selectingCheckOut = Boolean(checkIn && !checkOut);
+  const checkInMinNights = checkIn ? minNightsFor(checkIn) : 1;
+
+  /** チェックアウト候補としての判定（date はチェックアウト日。checkIn〜前日までの全泊が空いている必要がある） */
+  const checkoutStateOf = useCallback(
+    (date: string): CheckoutState | null => {
+      if (!checkIn || checkOut || date <= checkIn) return null;
+      const nights = nightsBetween(checkIn, date);
+      if (nights > MAX_STAY_NIGHTS) return "blocked";
+      for (let d = checkIn; d < date; d = addDaysISO(d, 1)) {
+        if (!isNightAvailable(d)) return "blocked";
+      }
+      return nights < minNightsFor(checkIn) ? "tooShort" : "ok";
+    },
+    [checkIn, checkOut, isNightAvailable, minNightsFor],
+  );
 
   function handleClick(date: string) {
-    if (selectingCheckOut && canCheckOutOn(date)) {
-      onChange(checkIn, date);
-      setHover(null);
-      return;
+    if (selectingCheckOut) {
+      if (date === checkIn) {
+        // 同じ日をもう一度押したら選択を解除
+        onChange(null, null);
+        return;
+      }
+      const state = checkoutStateOf(date);
+      if (state === "ok") {
+        onChange(checkIn, date);
+        setHover(null);
+        return;
+      }
+      // 最低泊数に満たない日は押せない（チェックイン日が黙って移動しないように）
+      if (state === "tooShort") return;
     }
-    if (isNightAvailable(date)) {
+    if (canCheckInOn(date)) {
       onChange(date, null);
     }
   }
 
-  const rangeEnd = checkOut ?? (selectingCheckOut && hover && canCheckOutOn(hover) ? hover : null);
+  const rangeEnd = checkOut ?? (selectingCheckOut && hover && checkoutStateOf(hover) === "ok" ? hover : null);
+  const visibleDates = useMemo(() => visibleMonths.flatMap((m) => monthGrid(m).filter((d): d is string => Boolean(d))), [visibleMonths]);
+  const showMinStayLegend = !selectingCheckOut && visibleDates.some((d) => isNightAvailable(d) && minNightsFor(d) > 1);
   const canPrev = cursor > monthStart(today);
   const canNext = addMonthsISO(cursor, 1) < monthStart(lastDate);
 
@@ -130,9 +173,8 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
         >
           <ChevronLeft className="h-5 w-5" strokeWidth={1.25} />
         </button>
-        <p className="text-xs tracking-[0.2em] text-mist" aria-live="polite">
+        <p className="text-center text-xs tracking-[0.2em] text-mist" aria-live="polite">
           {selectingCheckOut ? t("selectCheckOut") : t("selectCheckIn")}
-          {selectingCheckOut && checkIn ? <span className="ml-3 text-amber">{t("minNights", { count: minNightsFor(checkIn) })}</span> : null}
         </p>
         <button
           type="button"
@@ -144,6 +186,12 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
           <ChevronRight className="h-5 w-5" strokeWidth={1.25} />
         </button>
       </div>
+
+      {selectingCheckOut && checkIn && checkInMinNights > 1 ? (
+        <p className="mx-auto mt-3 w-fit border border-amber/40 bg-amber/8 px-4 py-2 text-center text-xs leading-5 text-amber" role="status">
+          {t("minNightsNotice", { count: checkInMinNights, date: formatShortDate(checkIn, locale) })}
+        </p>
+      ) : null}
 
       <div className={cn("mt-4 grid gap-10 md:grid-cols-2", loading && days.size === 0 && "animate-pulse")}>
         {visibleMonths.map((month, mi) => (
@@ -162,12 +210,26 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                 const info = days.get(date);
                 const past = date < today || date > lastDate;
                 const available = !past && info?.status === "available";
-                const checkoutCandidate = selectingCheckOut && canCheckOutOn(date);
-                const selectable = !past && (checkoutCandidate || available);
+                const coState = selectingCheckOut ? checkoutStateOf(date) : null;
+                const checkoutCandidate = coState === "ok";
+                const tooShort = coState === "tooShort";
+                const startable = canCheckInOn(date);
                 const isStart = date === checkIn;
+                const selectable = !past && !tooShort && (checkoutCandidate || startable || (selectingCheckOut && isStart));
                 const isEnd = date === rangeEnd;
                 const inRange = Boolean(checkIn && rangeEnd && date > checkIn && date < rangeEnd);
                 const dimmedForCheckout = selectingCheckOut && !checkoutCandidate && !isStart && date > (checkIn ?? "");
+                const nightMin = minNightsFor(date);
+                // 空室だが最低泊数ぶんの連続した空きがなく、この日からはチェックインできない
+                const minStayBlocked = available && !startable && !checkoutCandidate;
+                const showMinStayMark = !selectingCheckOut && available && startable && nightMin > 1 && !isStart;
+                const reason = tooShort
+                  ? t("minNights", { count: checkInMinNights })
+                  : minStayBlocked
+                    ? t("minStayBlocked", { count: nightMin })
+                    : showMinStayMark
+                      ? t("minNights", { count: nightMin })
+                      : undefined;
                 return (
                   <button
                     key={date}
@@ -176,7 +238,8 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                     onClick={() => handleClick(date)}
                     onMouseEnter={() => setHover(date)}
                     aria-pressed={isStart || isEnd}
-                    aria-label={`${date}${info?.price && available ? ` ${info.price}` : ""}`}
+                    aria-label={`${date}${info?.price && available ? ` ${info.price}` : ""}${reason ? ` — ${reason}` : ""}`}
+                    title={reason}
                     className={cn(
                       "relative flex h-14 flex-col items-center justify-center text-sm transition-colors duration-200",
                       inRange && "bg-amber/12",
@@ -184,14 +247,22 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                       isStart && rangeEnd && "rounded-l-none",
                       selectable && !isStart && !isEnd && "cursor-pointer hover:bg-white/6",
                       !selectable && !isStart && "cursor-default text-ink-600",
-                      dimmedForCheckout && available && "text-fog",
+                      (tooShort || minStayBlocked) && "cursor-not-allowed",
+                      tooShort && "bg-amber/5",
+                      dimmedForCheckout && available && !tooShort && "text-fog",
                     )}
                   >
+                    {showMinStayMark ? <span aria-hidden className="absolute right-1.5 top-1.5 h-1 w-1 rounded-full bg-amber/80" /> : null}
                     <span className={cn("tabular-nums", !available && !past && !checkoutCandidate && !isStart && "line-through decoration-ink-600")}>
                       {Number(date.slice(8))}
                     </span>
                     {info?.price != null && available && !past ? (
-                      <span className={cn("mt-0.5 text-[0.6rem] tabular-nums", isStart || isEnd ? "text-ink-950/80" : "text-mist")}>
+                      <span
+                        className={cn(
+                          "mt-0.5 text-[0.6rem] tabular-nums",
+                          isStart || isEnd ? "text-ink-950/80" : tooShort || minStayBlocked || dimmedForCheckout ? "text-ink-600" : "text-mist",
+                        )}
+                      >
                         {compactYen(info.price, locale)}
                       </span>
                     ) : checkoutCandidate && !available ? (
@@ -221,6 +292,12 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
             <span className="h-3 w-3 bg-amber" />
             {t("selected")}
           </span>
+          {showMinStayLegend ? (
+            <span className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber/80" />
+              {t("minStayLegend")}
+            </span>
+          ) : null}
         </div>
         {failed ? <span className="text-danger">{t("loadingFailed")}</span> : null}
         {checkIn ? (

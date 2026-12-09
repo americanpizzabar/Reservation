@@ -27,6 +27,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/villas/[
 
   return Response.json(
     { slug: property.slug, currency: "JPY", minNightsDefault: property.minNightsDefault, days },
-    { headers: { "Cache-Control": "public, max-age=0, s-maxage=30, stale-while-revalidate=60" } },
+    // 仮押さえ（決済手続き中）の確保・解放がすぐ反映されるよう、CDN キャッシュはごく短時間に留める
+    { headers: { "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=10" } },
   );
 }

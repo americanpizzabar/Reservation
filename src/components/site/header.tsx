@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { CurrencySelect } from "./currency";
@@ -52,13 +52,10 @@ export function SiteHeader({ villas }: { villas: { slug: string; name: string }[
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-5">
-          <div className="hidden items-center gap-5 md:flex">
-            <Suspense fallback={null}>
-              <LanguageSwitcher />
-            </Suspense>
-            <CurrencySelect label={t("currency")} />
-          </div>
+        <div className="flex items-center gap-4 md:gap-5">
+          {/* 言語メニューは全画面幅でヘッダーに常時表示 */}
+          <LanguageSwitcher />
+          <CurrencySelect label={t("currency")} className="hidden md:inline-flex" />
           <Link
             href={villas.length === 1 ? `/villas/${villas[0].slug}` : "/#search"}
             className="hidden border border-amber/60 px-5 py-2.5 font-caps text-[0.66rem] tracking-[0.3em] text-amber transition-colors duration-500 hover:bg-amber hover:text-ink-950 sm:inline-block"
@@ -101,9 +98,7 @@ export function SiteHeader({ villas }: { villas: { slug: string; name: string }[
               ))}
             </nav>
             <div className="mt-auto flex items-center justify-between border-t border-line pt-6">
-              <Suspense fallback={null}>
-                <LanguageSwitcher />
-              </Suspense>
+              <span className="font-caps text-[0.62rem] tracking-[0.3em] text-fog">{t("currency")}</span>
               <CurrencySelect label={t("currency")} />
             </div>
           </motion.div>

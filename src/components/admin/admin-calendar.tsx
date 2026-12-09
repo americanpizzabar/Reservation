@@ -84,7 +84,13 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
                   </span>
                 </span>
                 <span className="price mt-1 text-[0.8rem] text-paper">¥{d.price.toLocaleString("ja-JP")}</span>
-                {d.minNights ? <span className="text-[0.6rem] text-fog">最低{d.minNights}泊</span> : null}
+                {d.minNightsSource === "manual" ? (
+                  <span className="text-[0.6rem] text-amber" title="管理画面で設定（Airbnb同期より優先）">最低{d.minNights}泊・手動</span>
+                ) : d.minNights > 1 ? (
+                  <span className="text-[0.6rem] text-fog" title={d.minNightsSource === "synced" ? "Airbnb等から同期" : "物件の既定値"}>
+                    最低{d.minNights}泊{d.minNightsSource === "synced" ? "・同期" : ""}
+                  </span>
+                ) : null}
                 <span className="mt-auto">
                   {d.booking ? (
                     <span className="block truncate bg-amber/90 px-1 text-[0.62rem] text-ink-950">
@@ -181,6 +187,9 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
               <input type="hidden" name="op" value="clearMinNights" />
               <SubmitButton className={`${btnOutline} w-full`}>解除（同期値・物件既定に戻す）</SubmitButton>
             </ActionForm>
+            <p className="mt-2 text-[0.7rem] leading-5 text-fog">
+              手動設定は Airbnb 同期で上書きされず、同期値より優先されます。1 を設定すると、Airbnb 側が2泊以上でも自社サイトでは1泊から予約できます。
+            </p>
           </div>
         </fieldset>
       </aside>
