@@ -7,7 +7,8 @@ export type Operator = { name: string; address: string | null; phone: string | n
 type Section = { heading: string; body: string[] };
 export type LegalContent = { intro?: string; sections: Section[]; table?: [string, string][] };
 
-export function legalContent(doc: LegalDoc, locale: string, op: Operator): LegalContent {
+/** channelManager：予約を Beds24（サイトコントローラー）にも登録しているか（委託先の記載が変わる） */
+export function legalContent(doc: LegalDoc, locale: string, op: Operator, opts: { channelManager?: boolean } = {}): LegalContent {
   const ja = locale !== "en";
   const contact = op.email ?? (ja ? "本サイトのお問い合わせフォーム" : "The contact form on this site");
 
@@ -52,7 +53,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator): Legal
             { heading: "1. 取得する情報", body: ["氏名、住所、職業、国籍、電話番号、メールアドレス、宿泊者名簿に必要な情報（外国籍で日本国内に住所を有しない方は旅券番号および旅券の写し）、ご予約内容、お問い合わせ内容、アクセスログ・Cookie 等。クレジットカード情報は決済代行会社（Stripe）が直接取得し、当社は保持しません。"] },
             { heading: "2. 利用目的", body: ["ご予約の受付・管理・ご連絡、宿泊者名簿の作成および法令に基づく保存・提出、本人確認、料金の請求・返金、チェックイン情報のご案内、不正利用の防止、サービス改善のため。"] },
             { heading: "3. 保存期間", body: ["宿泊者名簿（旅券の写しを含む）は、住宅宿泊事業法・旅館業法等の定めに従いチェックアウト日から3年間保存し、その後速やかに削除します。その他の情報は利用目的の達成に必要な期間保存します。"] },
-            { heading: "4. 第三者提供・委託", body: ["法令に基づく場合を除き、ご本人の同意なく第三者に提供しません。サービス運営のため、決済（Stripe）、メール配信（Resend）、データ保管（Turso、Cloudflare R2）、ホスティング（Vercel）の各事業者に必要な範囲で取扱いを委託します。"] },
+            { heading: "4. 第三者提供・委託", body: [`法令に基づく場合を除き、ご本人の同意なく第三者に提供しません。サービス運営のため、決済（Stripe）、メール配信（Resend）、データ保管（Turso、Cloudflare R2）、ホスティング（Vercel）${opts.channelManager ? "、予約と空室の管理（Beds24。氏名・連絡先・ご予約内容に限り、宿泊者名簿の情報は含みません）" : ""}の各事業者に必要な範囲で取扱いを委託します。`] },
             { heading: "5. 安全管理", body: ["旅券画像は非公開ストレージに保存し、権限を持つ管理者のみが有効期限付きのURLで閲覧できます。通信はすべて暗号化されます。"] },
             { heading: "6. 開示・訂正・削除等", body: [`ご本人からの開示・訂正・利用停止・削除のご請求には、法令に従い対応します。お問い合わせ先：${contact}`] },
             { heading: "7. 改定", body: ["本ポリシーは必要に応じて改定し、本ページに掲載した時点で効力を生じます。"] },
@@ -64,7 +65,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator): Legal
             { heading: "1. Information we collect", body: ["Name, address, occupation, nationality, phone number, email, information required for the statutory guest registry (for foreign nationals without an address in Japan: passport number and a copy of the passport), reservation details, inquiries, access logs and cookies. Card details are collected directly by our payment processor (Stripe); we do not store them."] },
             { heading: "2. Purposes", body: ["Handling and managing reservations, communication, keeping and submitting the guest registry as required by Japanese law, identity verification, billing and refunds, check-in guidance, fraud prevention and service improvement."] },
             { heading: "3. Retention", body: ["The guest registry (including passport copies) is kept for three years after check-out as required by the Private Lodging Business Act / Hotel Business Act, and deleted promptly afterwards. Other information is kept only as long as necessary for the purposes above."] },
-            { heading: "4. Sharing and processors", body: ["We do not share personal information with third parties without consent except where required by law. We use processors for payments (Stripe), email (Resend), data storage (Turso, Cloudflare R2) and hosting (Vercel), limited to what is necessary."] },
+            { heading: "4. Sharing and processors", body: [`We do not share personal information with third parties without consent except where required by law. We use processors for payments (Stripe), email (Resend), data storage (Turso, Cloudflare R2)${opts.channelManager ? ", hosting (Vercel) and reservation and availability management (Beds24: name, contact and reservation details only, never the guest registry)" : " and hosting (Vercel)"}, limited to what is necessary.`] },
             { heading: "5. Security", body: ["Passport images are kept in private storage and can only be viewed by authorised administrators through time-limited links. All traffic is encrypted."] },
             { heading: "6. Your rights", body: [`You may request access, correction, suspension of use or deletion of your information in accordance with applicable law. Contact: ${contact}`] },
             { heading: "7. Changes", body: ["We may update this policy; changes take effect when posted on this page."] },

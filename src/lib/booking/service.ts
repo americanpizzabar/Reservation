@@ -9,8 +9,9 @@ import {
   type BookingPurpose,
   type Property,
 } from "@/db/schema";
+import { getChannelAdapter } from "@/lib/channel-sync";
 import { releaseExpiredHolds, verifyBeforeCheckout, writeSyncLog } from "@/lib/channel-sync/service";
-import { addDays, eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
+import { eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env, isDemoPaymentAllowed, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
 import { computeBreakdown, validateStay, type AddonSelection, type PriceBreakdown, type StayValidationError } from "@/lib/pricing";
@@ -47,8 +48,8 @@ export type QuoteResult = {
 /** 見積り計算（キャッシュ在庫ベース・副作用なし） */
 export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: string } = {}): Promise<QuoteResult> {
   const { property } = input;
-  const lastNight = addDays(input.checkOut, -1);
-  const rows = await getInventoryRows(property.id, input.checkIn, lastNight > input.checkIn ? lastNight : input.checkIn);
+  // チェックアウト日の条件（チェックアウト不可の日）も見るため、最後の泊の翌日まで読む
+  const rows = await getInventoryRows(property.id, input.checkIn, input.checkOut > input.checkIn ? input.checkOut : input.checkIn);
   const allAddons = await getActiveAddons(property.id);
   const addonDefs = allAddons.filter((a) => a.purposes.includes(input.purpose));
   const error = validateStay({
@@ -139,7 +140,9 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   if (live.verified && !live.available) {
     throw new BookingError("unavailable", "他のチャネルで予約が入りました。別の日程をお選びください");
   }
-  if (!live.verified && env.strictLiveVerify && property.syncProvider !== "manual") {
+  // Beds24 は空室を確認できない限り受け付けない（他の予約サイトとの重複を避けるため。STRICT_LIVE_VERIFY=false で緩められる）
+  const registersFirst = getChannelAdapter(property).registersBeforeConfirm;
+  if (!live.verified && (env.strictLiveVerify ?? registersFirst) && property.syncProvider !== "manual") {
     throw new BookingError("verification_failed", "空室状況を確認できませんでした。時間をおいて再度お試しください", undefined, 503);
   }
 
@@ -251,6 +254,8 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
           currency: "jpy",
           // カード（Apple Pay / Google Pay を含む）
           allowed_payment_method_types: ["card"],
+          // Beds24 では、登録できると確かめてから請求するため、先に利用枠だけを押さえる（finalizePayment で請求）
+          ...(registersFirst ? { capture_method: "manual" as const } : {}),
           description: `${property.name} ${input.checkIn}→${input.checkOut} (${bookingCode})`,
           receipt_email: primary.email,
           metadata: {
@@ -289,8 +294,10 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   }
 }
 
-/** 在庫競合で自動キャンセルした予約の取消理由（完了画面の表示判定にも使用） */
+/** 支払い後に成立しなかった予約の取消理由（完了画面の表示判定にも使用） */
 export const CONFLICT_CANCELLATION_REASON = "在庫競合による自動キャンセル（全額返金）";
+export const CONFLICT_RELEASED_REASON = "他の予約と重なったため不成立（請求なし）";
+export const NOT_COMPLETED_REASON = "予約システムに登録できなかったため不成立";
 
 export type ConfirmOutcome =
   | { status: "confirmed"; booking: Booking }
@@ -326,6 +333,7 @@ export async function confirmBookingPayment(
       netAmount: payment.net ?? (fee != null ? booking.grandTotal - fee : null),
       checkinPin: booking.checkinPin ?? newCheckinPin(),
       holdExpiresAt: null,
+      finalizeLeaseUntil: null,
     })
     .where(and(eq(bookings.id, bookingId), inArray(bookings.status, ["pending_payment", "expired"])));
   if (claim.rowsAffected === 0) {
@@ -440,6 +448,8 @@ export async function abandonPendingBooking(bookingId: string, accessToken: stri
   const db = await getDb();
   const [b] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
   if (!b || !safeEqual(b.accessToken, accessToken) || b.status !== "pending_payment") return false;
+  // 支払いが済み、Beds24 への登録を始めている予約は手放さない
+  if (b.channelPushAttemptedAt) return false;
   if (b.paymentMethod === "stripe" && b.stripePaymentIntentId) {
     const stripe = getStripe();
     if (!stripe) return false;

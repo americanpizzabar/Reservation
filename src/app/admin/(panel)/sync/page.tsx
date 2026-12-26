@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { runMaintenanceAction, syncNowAction } from "@/app/admin/_actions/sync";
 import { CopyButton } from "@/components/admin/copy-button";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
@@ -13,10 +14,10 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "同期モニター" };
 
 const TYPE_LABEL: Record<string, string> = {
-  rates: "価格同期",
+  rates: "空室・料金",
   ical_import: "iCal取込",
   quote_verify: "決済前検証",
-  push_booking: "予約送信",
+  push_booking: "予約登録",
   cancel_booking: "予約取消",
   maintenance: "メンテナンス",
   email: "メール",
@@ -38,13 +39,18 @@ export default async function SyncMonitorPage({ searchParams }: PageProps<"/admi
   const propertyId = typeof sp.property === "string" && sp.property ? sp.property : undefined;
   const [props, logs] = await Promise.all([listAllProperties(), syncLogsList({ status, propertyId })]);
   const names = new Map(props.map((p) => [p.id, p.name]));
+  const issues = new Map(await Promise.all(props.map(async (p) => [p.id, await getChannelAdapter(p).configurationIssue(p.externalPropertyId)] as const)));
   const site = getSiteUrl();
 
   return (
     <>
       <PageHeader
         title="同期モニター"
-        description="Airbnb 価格ミラーリング（1日4回）・iCal 取込（15分ごと）・決済前ライブ検証の実行状況です。失敗時は直近の同期価格、それも無い日はデフォルト単価で販売を継続し、オーナーへメール通知します。"
+        description={
+          props.some((p) => p.syncProvider === "beds24")
+            ? "Beds24 からの空室・料金の取り込み、決済前の空室確認、予約の登録と取消の実行状況です。変更通知を受けたときと、カレンダーが開かれたとき（10分以上たっている場合）に取り込みます。失敗が続くとオーナーへメールで知らせます。"
+            : "Airbnb 価格ミラーリング・iCal 取込・決済前ライブ検証の実行状況です。失敗時は直近の同期価格、それも無い日はデフォルト単価で販売を継続し、オーナーへメール通知します。"
+        }
         actions={
           <>
             <ActionForm action={syncNowAction}>
@@ -65,35 +71,43 @@ export default async function SyncMonitorPage({ searchParams }: PageProps<"/admi
 
       <div className="grid gap-4 lg:grid-cols-2">
         {props.map((p) => {
-          const issue = getChannelAdapter(p.syncProvider).configurationIssue(p.externalPropertyId);
+          const issue = issues.get(p.id);
+          const beds24 = p.syncProvider === "beds24";
           const ratesStale = !p.lastRatesSyncAt || Date.now() - p.lastRatesSyncAt.getTime() > 7 * 3600_000;
-          const icalStale = Boolean(p.airbnbIcalUrl) && (!p.lastIcalSyncAt || Date.now() - p.lastIcalSyncAt.getTime() > 30 * 60_000);
+          const icalStale = Boolean(p.airbnbIcalUrl) && !beds24 && (!p.lastIcalSyncAt || Date.now() - p.lastIcalSyncAt.getTime() > 30 * 60_000);
           const icalUrl = `${site}/api/ical/${p.id}.ics?token=${p.icalExportToken}`;
           return (
             <Panel key={p.id} title={p.name}>
               <dl className="grid grid-cols-[110px_1fr] gap-y-2 text-sm">
                 <dt className="text-xs text-fog">同期方式</dt>
                 <dd>{PROVIDER_LABEL[p.syncProvider]}</dd>
-                <dt className="text-xs text-fog">価格同期</dt>
+                <dt className="text-xs text-fog">{beds24 ? "空室・料金" : "価格同期"}</dt>
                 <dd className={ratesStale && p.syncProvider !== "manual" ? "text-amber" : ""}>
                   {p.syncProvider === "manual" ? "—（手動運用）" : `${ago(p.lastRatesSyncAt)}${p.lastRatesSyncAt ? `（${formatDateTime(p.lastRatesSyncAt, "ja")}）` : ""}`}
                 </dd>
-                <dt className="text-xs text-fog">iCal 取込</dt>
-                <dd className={icalStale ? "text-amber" : ""}>
-                  {p.airbnbIcalUrl || p.syncProvider === "mock" ? `${ago(p.lastIcalSyncAt)}${p.lastIcalSyncAt ? `（${formatDateTime(p.lastIcalSyncAt, "ja")}）` : ""}` : "iCal URL 未設定"}
-                </dd>
-                <dt className="text-xs text-fog">iCal 出力</dt>
-                <dd>
-                  <CopyButton value={icalUrl} label="エクスポートURLをコピー" />
-                </dd>
+                {beds24 ? null : (
+                  <>
+                    <dt className="text-xs text-fog">iCal 取込</dt>
+                    <dd className={icalStale ? "text-amber" : ""}>
+                      {p.airbnbIcalUrl || p.syncProvider === "mock" ? `${ago(p.lastIcalSyncAt)}${p.lastIcalSyncAt ? `（${formatDateTime(p.lastIcalSyncAt, "ja")}）` : ""}` : "iCal URL 未設定"}
+                    </dd>
+                    <dt className="text-xs text-fog">iCal 出力</dt>
+                    <dd>
+                      <CopyButton value={icalUrl} label="エクスポートURLをコピー" />
+                    </dd>
+                  </>
+                )}
               </dl>
               {issue ? <p className="mt-3 text-xs text-danger">設定の不足：{issue}</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">
-                {[
-                  ["rates,ical", "すべて同期"],
-                  ["rates", "価格のみ"],
-                  ["ical", "iCalのみ"],
-                ].map(([types, label]) => (
+                {(beds24
+                  ? [["rates", "今すぐ取り込む"]]
+                  : [
+                      ["rates,ical", "すべて同期"],
+                      ["rates", "価格のみ"],
+                      ["ical", "iCalのみ"],
+                    ]
+                ).map(([types, label]) => (
                   <ActionForm key={types} action={syncNowAction}>
                     <input type="hidden" name="propertyId" value={p.id} />
                     <input type="hidden" name="types" value={types} />
@@ -102,6 +116,11 @@ export default async function SyncMonitorPage({ searchParams }: PageProps<"/admi
                     </SubmitButton>
                   </ActionForm>
                 ))}
+                {beds24 ? (
+                  <Link href="/admin/beds24" className={btnOutline}>
+                    Beds24連携の設定
+                  </Link>
+                ) : null}
               </div>
             </Panel>
           );

@@ -71,10 +71,16 @@ export default async function AdminCalendarPage({ searchParams }: PageProps<"/ad
           デフォルト単価 平日 {formatJPY(property.fallbackWeekdayPrice)} / 週末・祝前日 {formatJPY(property.fallbackWeekendPrice)}
         </span>
         <span>最低泊数（既定） {property.minNightsDefault}泊</span>
-        <span>価格同期 {property.lastRatesSyncAt ? formatDateTime(property.lastRatesSyncAt, "ja") : "未実行"}</span>
-        <span>iCal取込 {property.lastIcalSyncAt ? formatDateTime(property.lastIcalSyncAt, "ja") : "未実行"}</span>
+        {property.syncProvider === "beds24" ? (
+          <span>Beds24 からの取り込み {property.lastRatesSyncAt ? formatDateTime(property.lastRatesSyncAt, "ja") : "未実行"}</span>
+        ) : (
+          <>
+            <span>価格同期 {property.lastRatesSyncAt ? formatDateTime(property.lastRatesSyncAt, "ja") : "未実行"}</span>
+            <span>iCal取込 {property.lastIcalSyncAt ? formatDateTime(property.lastIcalSyncAt, "ja") : "未実行"}</span>
+          </>
+        )}
       </div>
-      <AdminCalendar key={`${property.id}-${month}`} propertyId={property.id} days={days} today={today} />
+      <AdminCalendar key={`${property.id}-${month}`} propertyId={property.id} days={days} today={today} beds24={property.syncProvider === "beds24"} />
     </>
   );
 }

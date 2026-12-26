@@ -3,8 +3,9 @@ import type { ChannelSyncAdapter } from "./types";
 /** 外部同期なし（手動上書き価格・デフォルト単価・iCal のみで運用） */
 export class ManualAdapter implements ChannelSyncAdapter {
   readonly provider = "manual" as const;
+  readonly registersBeforeConfirm = false;
 
-  configurationIssue(): string | null {
+  async configurationIssue() {
     return null;
   }
 
@@ -17,7 +18,7 @@ export class ManualAdapter implements ChannelSyncAdapter {
   }
 
   async pushBooking() {
-    return { externalBookingId: null, skipped: true };
+    return { status: "skipped" as const };
   }
 
   async cancelBooking() {

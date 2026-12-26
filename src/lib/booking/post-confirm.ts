@@ -2,17 +2,17 @@ import "server-only";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { bookingGuests, bookings, properties } from "@/db/schema";
-import { getChannelAdapter } from "@/lib/channel-sync";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { sendBookingConfirmation, sendOwnerBookingNotification } from "@/lib/email/notifications";
 import { isR2Enabled } from "@/lib/env";
 import { refreshPublicPages } from "@/lib/public-pages";
 import { moveObject } from "@/lib/storage";
+import { registerInChannel } from "./channel";
 
 /**
  * 予約確定後の副作用（Webhook 応答後に after() で実行）
  *  - ゲスト確認メール / オーナー通知メール
- *  - チャネル（SC）への予約通知（Airbnb ミラーリング時は iCal エクスポートで反映）
+ *  - 連携先への予約登録（Beds24 は確定前に登録済み。Airbnb ミラーリング時は iCal エクスポートで反映）
  *  - パスポート画像を pending/ から予約別フォルダへ移動
  *  - 作り置きの公開ページを更新（「1泊¥○○から」は空いている日の最安値のため）
  */
@@ -53,48 +53,8 @@ export async function runPostConfirmation(bookingId: string): Promise<void> {
     }
   }
 
-  if (booking.channelPushStatus === "pending" || booking.channelPushStatus === "failed") {
-    const adapter = getChannelAdapter(property.syncProvider);
-    try {
-      if (adapter.configurationIssue(property.externalPropertyId)) throw new Error("skip");
-      const result = await adapter.pushBooking({
-        externalPropertyId: property.externalPropertyId!,
-        bookingCode: booking.bookingCode,
-        checkIn: booking.checkIn,
-        checkOut: booking.checkOut,
-        adults: booking.adults,
-        children: booking.children,
-        guestName: booking.guestName,
-        guestEmail: booking.guestEmail,
-        guestPhone: booking.guestPhone,
-        grandTotal: booking.grandTotal,
-        currency: booking.currency,
-      });
-      await db
-        .update(bookings)
-        .set({ channelPushStatus: result.skipped ? "skipped" : "pushed", externalBookingId: result.externalBookingId })
-        .where(eq(bookings.id, bookingId));
-      await writeSyncLog({
-        propertyId: property.id,
-        provider: property.syncProvider,
-        syncType: "push_booking",
-        status: "success",
-        message: `${booking.bookingCode}: ${result.skipped ? result.message ?? "スキップ" : `外部予約ID ${result.externalBookingId}`}`,
-      });
-    } catch (error) {
-      const skipped = (error as Error).message === "skip";
-      await db.update(bookings).set({ channelPushStatus: skipped ? "skipped" : "failed" }).where(eq(bookings.id, bookingId));
-      if (!skipped) {
-        await writeSyncLog({
-          propertyId: property.id,
-          provider: property.syncProvider,
-          syncType: "push_booking",
-          status: "error",
-          message: `${booking.bookingCode}: SCへの予約通知に失敗（${(error as Error).message}）。iCal で在庫は保護されています`,
-        });
-      }
-    }
-  }
+  // Beds24 の予約は確定の前に登録済み。それ以外の方式では、ここで連携先へ伝える（iCal エクスポートの場合は対象外）
+  if (booking.channelPushStatus === "pending" || booking.channelPushStatus === "failed") await registerInChannel(bookingId);
 
   if (isR2Enabled()) {
     const guests = await db

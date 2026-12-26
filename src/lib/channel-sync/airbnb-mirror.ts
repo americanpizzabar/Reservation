@@ -204,8 +204,9 @@ async function fetchPriceFeed(listingId: string, from: ISODate, to: ISODate): Pr
 
 export class AirbnbMirrorAdapter implements ChannelSyncAdapter {
   readonly provider = "airbnb_mirror" as const;
+  readonly registersBeforeConfirm = false;
 
-  configurationIssue(externalPropertyId: string | null): string | null {
+  async configurationIssue(externalPropertyId: string | null) {
     if (!externalPropertyId) return "Airbnb リスティングID（external_property_id）が未設定です";
     if (env.airbnb.priceStrategy === "feed" && !env.airbnb.priceFeedUrl) return "AIRBNB_PRICE_FEED_URL が未設定です";
     return null;
@@ -296,7 +297,7 @@ export class AirbnbMirrorAdapter implements ChannelSyncAdapter {
 
   async pushBooking() {
     // Airbnb への在庫反映は iCal エクスポート（/api/ical/[property_id].ics）経由
-    return { externalBookingId: null, skipped: true, message: "iCalエクスポート経由で Airbnb に反映されます" };
+    return { status: "skipped" as const, message: "iCalエクスポート経由で Airbnb に反映されます" };
   }
 
   async cancelBooking() {

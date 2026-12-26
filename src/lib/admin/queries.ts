@@ -10,6 +10,7 @@ import {
   properties,
   propertyMedia,
   syncLogs,
+  type Booking,
   type BookingStatus,
   type Property,
 } from "@/db/schema";
@@ -66,7 +67,7 @@ export async function dashboardData() {
   const revenue = paid.reduce((sum, b) => sum + b.grandTotal - b.refundAmount, 0);
   const confirmedCount = monthBookings.filter((b) => b.status === "confirmed").length;
 
-  // 今月の稼働率（自社予約＋他チャネル予約 ÷ オーナーブロックを除く販売可能日数）
+  // 今月の稼働率（自社予約＋他チャネル予約 ÷ オーナーの休止日を除く販売可能日数）
   const occupancy = await Promise.all(
     props.map(async (p) => {
       const rows = await getInventoryRows(p.id, monthFrom, monthTo);
@@ -76,7 +77,7 @@ export async function dashboardData() {
       let external = 0;
       for (const d of days) {
         const r = rows.get(d);
-        if (r?.ownerBlocked && !r.bookingId) continue;
+        if ((r?.ownerBlocked || r?.channelBlackout) && !r.bookingId) continue;
         sellable++;
         if (r?.bookingId) direct++;
         else if (r && (r.icalBlocked || !r.isAvailable)) external++;
@@ -218,6 +219,38 @@ export async function lastSyncByProperty() {
   return rows;
 }
 
+/* -------------------------------- Beds24 連携 ------------------------------- */
+/** 確認が必要な予約：Beds24 との食い違い・取消の未完了・Beds24 に未登録（これからの滞在だけ） */
+async function channelAttentionWhere() {
+  const db = await getDb();
+  const today = todayInTokyo();
+  const linked = db.select({ id: properties.id }).from(properties).where(eq(properties.syncProvider, "beds24"));
+  return and(
+    gte(bookings.checkOut, today),
+    or(
+      isNotNull(bookings.channelIssue),
+      eq(bookings.channelPushStatus, "cancel_pending"),
+      and(
+        eq(bookings.status, "confirmed"),
+        gte(bookings.checkIn, today),
+        inArray(bookings.channelPushStatus, ["pending", "skipped", "failed"]),
+        inArray(bookings.propertyId, linked),
+      ),
+    ),
+  );
+}
+
+export async function channelAttention(): Promise<Booking[]> {
+  const db = await getDb();
+  return db.select().from(bookings).where(await channelAttentionWhere()).orderBy(asc(bookings.checkIn)).limit(100);
+}
+
+export async function channelAttentionCount(): Promise<number> {
+  const db = await getDb();
+  const [row] = await db.select({ n: count() }).from(bookings).where(await channelAttentionWhere());
+  return row?.n ?? 0;
+}
+
 /* --------------------------------- お問い合わせ -------------------------------- */
 export async function listInquiries(status?: "new" | "in_progress" | "closed") {
   const db = await getDb();
@@ -256,7 +289,12 @@ export type AdminCalendarDay = {
   minNightsSource: "manual" | "synced" | "default";
   status: NightStatus;
   ownerBlocked: boolean;
+  /** 他の予約サイトの予約・Beds24 側の受付停止 */
   icalBlocked: boolean;
+  /** Beds24 で休止にしている日 */
+  blackout: boolean;
+  /** Beds24 で設定した条件（最長泊数・チェックイン不可・チェックアウト不可） */
+  limits: string[];
   booking: { id: string; code: string; guestName: string } | null;
   holdUntil: string | null;
 };
@@ -291,7 +329,13 @@ export async function adminCalendarMonth(property: Property, month: ISODate): Pr
       minNightsSource: row?.minNightsOverride != null ? "manual" : row?.minNights != null ? "synced" : "default",
       status,
       ownerBlocked: row?.ownerBlocked ?? false,
-      icalBlocked: Boolean(row && !row.bookingId && (row.icalBlocked || !row.isAvailable)),
+      icalBlocked: Boolean(row && !row.bookingId && !row.channelBlackout && (row.icalBlocked || !row.isAvailable)),
+      blackout: Boolean(row?.channelBlackout && !row.bookingId),
+      limits: [
+        ...(row?.maxNights != null ? [`最長${row.maxNights}泊`] : []),
+        ...(row?.noCheckIn ? ["IN不可"] : []),
+        ...(row?.noCheckOut ? ["OUT不可"] : []),
+      ],
       booking: row?.bookingId ? (byId.get(row.bookingId) ?? { id: row.bookingId, code: "—", guestName: "" }) : null,
       holdUntil: status === "held" && row?.holdExpiresAt ? row.holdExpiresAt.toISOString() : null,
     };

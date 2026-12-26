@@ -24,6 +24,9 @@ export type CalendarDayData = {
   price: number | null;
   basePrice: number | null;
   minNights: number;
+  maxNights?: number;
+  noCheckIn?: boolean;
+  noCheckOut?: boolean;
 };
 
 type Props = {
@@ -33,6 +36,8 @@ type Props = {
   checkOut: string | null;
   onChange: (checkIn: string | null, checkOut: string | null) => void;
   minNightsDefault: number;
+  /** 日程が未選択のときに、最初に表示する月 */
+  initialMonth?: string | null;
   className?: string;
 };
 
@@ -43,7 +48,8 @@ const MAX_STAY_NIGHTS = 30;
 async function fetchDays(url: string): Promise<CalendarDayData[]> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(url);
+      // ブラウザーに残った少し前の空室は使わず、毎回問い合わせる（予約が重なって選び直すときに、埋まった日が空いて見えないように）
+      const res = await fetch(url, { cache: "no-cache" });
       if (!res.ok) throw new Error(String(res.status));
       return ((await res.json()) as { days: CalendarDayData[] }).days;
     } catch (error) {
@@ -54,12 +60,12 @@ async function fetchDays(url: string): Promise<CalendarDayData[]> {
 }
 
 /** チェックアウト日として見たときの状態（チェックイン日選択済み・チェックアウト未選択のときのみ） */
-type CheckoutState = "ok" | "tooShort" | "blocked";
+type CheckoutState = "ok" | "tooShort" | "noCheckOut" | "blocked";
 
-export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange, minNightsDefault, className }: Props) {
+export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange, minNightsDefault, initialMonth, className }: Props) {
   const t = useTranslations("calendar");
   const locale = useLocale();
-  const [shown, setCursor] = useState(() => monthStart(checkIn ?? today));
+  const [shown, setCursor] = useState(() => monthStart(checkIn ?? initialMonth ?? today));
   // 作り置きしたページが前の月のものでも、過ぎた月は表示しない
   const cursor = shown < monthStart(today) ? monthStart(today) : shown;
   const [days, setDays] = useState<Map<string, CalendarDayData>>(new Map());
@@ -116,40 +122,46 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
 
   /** その日にチェックインする場合の最低泊数 */
   const minNightsFor = useCallback((date: string) => days.get(date)?.minNights ?? minNightsDefault, [days, minNightsDefault]);
+  /** その日にチェックインする場合の最長泊数 */
+  const maxNightsFor = useCallback((date: string) => Math.min(MAX_STAY_NIGHTS, days.get(date)?.maxNights ?? MAX_STAY_NIGHTS), [days]);
 
   /**
-   * その日をチェックイン日にできるか：当日が空室で、かつ最低泊数ぶん連続して空いていること。
-   * （最低泊数を満たせない日を選ばせると、チェックアウト日を一つも選べず操作が行き詰まるため）
+   * その日をチェックイン日にできるか：当日が空室でチェックインでき、選べるチェックアウト日が一つ以上あること。
+   * （最低泊数を満たせない日などを選ばせると、チェックアウト日を一つも選べず操作が行き詰まるため）
    * 未読込の日は空室とみなす（読込後に再判定される）。
    */
   const canCheckInOn = useCallback(
     (date: string) => {
-      if (!isNightAvailable(date)) return false;
+      if (!isNightAvailable(date) || days.get(date)?.noCheckIn) return false;
       const min = minNightsFor(date);
-      for (let i = 1; i < min; i++) {
-        const info = days.get(addDaysISO(date, i));
-        if (info && info.status !== "available") return false;
+      const max = maxNightsFor(date);
+      for (let nights = 1; nights <= max; nights++) {
+        const out = days.get(addDaysISO(date, nights));
+        if (nights >= min && !out?.noCheckOut) return true;
+        if (out && out.status !== "available") return false;
       }
-      return true;
+      return false;
     },
-    [days, isNightAvailable, minNightsFor],
+    [days, isNightAvailable, minNightsFor, maxNightsFor],
   );
 
   const selectingCheckOut = Boolean(checkIn && !checkOut);
   const checkInMinNights = checkIn ? minNightsFor(checkIn) : 1;
+  const checkInMaxNights = checkIn ? maxNightsFor(checkIn) : MAX_STAY_NIGHTS;
 
   /** チェックアウト候補としての判定（date はチェックアウト日。checkIn〜前日までの全泊が空いている必要がある） */
   const checkoutStateOf = useCallback(
     (date: string): CheckoutState | null => {
       if (!checkIn || checkOut || date <= checkIn) return null;
       const nights = nightsBetween(checkIn, date);
-      if (nights > MAX_STAY_NIGHTS) return "blocked";
+      if (nights > maxNightsFor(checkIn)) return "blocked";
       for (let d = checkIn; d < date; d = addDaysISO(d, 1)) {
         if (!isNightAvailable(d)) return "blocked";
       }
-      return nights < minNightsFor(checkIn) ? "tooShort" : "ok";
+      if (nights < minNightsFor(checkIn)) return "tooShort";
+      return days.get(date)?.noCheckOut ? "noCheckOut" : "ok";
     },
-    [checkIn, checkOut, isNightAvailable, minNightsFor],
+    [checkIn, checkOut, days, isNightAvailable, minNightsFor, maxNightsFor],
   );
 
   function handleClick(date: string) {
@@ -165,8 +177,8 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
         setHover(null);
         return;
       }
-      // 最低泊数に満たない日は押せない（チェックイン日が黙って移動しないように）
-      if (state === "tooShort") return;
+      // 最低泊数に満たない日・チェックアウトできない日は押せない（チェックイン日が黙って移動しないように）
+      if (state === "tooShort" || state === "noCheckOut") return;
     }
     if (canCheckInOn(date)) {
       ownCheckIn.current = date;
@@ -220,6 +232,11 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
           {t("minNightsNotice", { count: checkInMinNights, date: formatShortDate(checkIn, locale) })}
         </p>
       ) : null}
+      {selectingCheckOut && checkIn && checkInMaxNights < MAX_STAY_NIGHTS ? (
+        <p className="mx-auto mt-4 w-fit border border-accent px-4 py-2 text-center text-sm leading-6 text-accent" role="status">
+          {t("maxNightsNotice", { count: checkInMaxNights, date: formatShortDate(checkIn, locale) })}
+        </p>
+      ) : null}
 
       <div className="mt-6 grid gap-x-10 gap-y-10 md:grid-cols-2 xl:gap-x-14">
         {visibleMonths.map((month, mi) => (
@@ -250,23 +267,28 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                 const coState = selectingCheckOut ? checkoutStateOf(date) : null;
                 const checkoutCandidate = coState === "ok";
                 const tooShort = coState === "tooShort";
+                const noCheckOut = coState === "noCheckOut";
                 const startable = canCheckInOn(date);
                 const isStart = date === checkIn;
-                const selectable = !past && !tooShort && (checkoutCandidate || startable || (selectingCheckOut && isStart));
+                const selectable = !past && !tooShort && !noCheckOut && (checkoutCandidate || startable || (selectingCheckOut && isStart));
                 const isEnd = date === rangeEnd;
                 const inRange = Boolean(checkIn && rangeEnd && date > checkIn && date < rangeEnd);
                 const dimmedForCheckout = selectingCheckOut && !checkoutCandidate && !isStart && date > (checkIn ?? "");
                 const nightMin = minNightsFor(date);
-                // 空室だが最低泊数ぶんの連続した空きがなく、この日からはチェックインできない
-                const minStayBlocked = available && !startable && !checkoutCandidate;
+                // 空室だが、この日からはチェックインできない（チェックイン不可の日、最低泊数ぶんの連続した空きがない日）
+                const notStartable = available && !startable && !checkoutCandidate;
                 const showMinStayMark = !selectingCheckOut && available && startable && nightMin > 1 && !isStart;
                 const reason = tooShort
                   ? t("minNights", { count: checkInMinNights })
-                  : minStayBlocked
-                    ? t("minStayBlocked", { count: nightMin })
-                    : showMinStayMark
-                      ? t("minNights", { count: nightMin })
-                      : undefined;
+                  : noCheckOut
+                    ? t("noCheckOut")
+                    : notStartable
+                      ? info?.noCheckIn || nightMin === 1
+                        ? t("noCheckIn")
+                        : t("minStayBlocked", { count: nightMin })
+                      : showMinStayMark
+                        ? t("minNights", { count: nightMin })
+                        : undefined;
                 const [before, after] = longDateAround(date, locale);
                 const status = isStart ? t("checkInDay") : isEnd ? t("checkOutDay") : available ? t("available") : booked ? t("unavailable") : "";
                 return (
@@ -285,7 +307,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                       (isStart || isEnd) && "z-10 bg-action text-on-action",
                       selectable && !isStart && !isEnd && "cursor-pointer text-fg hover:bg-accent/25",
                       !selectable && !isStart && !isEnd && "cursor-default text-faint/55",
-                      (tooShort || minStayBlocked) && "cursor-not-allowed text-faint",
+                      (tooShort || noCheckOut || notStartable) && !isStart && !isEnd && "cursor-not-allowed text-faint",
                     )}
                   >
                     {showMinStayMark ? <span aria-hidden className="lamp absolute right-1.5 top-2 h-1.5! w-1.5!" /> : null}
@@ -301,7 +323,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                         aria-hidden
                         className={cn(
                           "mt-1.5 text-xs leading-none tabular-nums",
-                          isStart || isEnd ? "text-on-action/80" : tooShort || minStayBlocked || dimmedForCheckout ? "text-faint/60" : "text-soft",
+                          isStart || isEnd ? "text-on-action/80" : tooShort || noCheckOut || notStartable || dimmedForCheckout ? "text-faint/60" : "text-soft",
                         )}
                       >
                         {compactYen(info.price, locale)}

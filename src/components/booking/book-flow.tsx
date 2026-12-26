@@ -57,6 +57,8 @@ type Props = {
   today: string;
   addons: AddonView[];
   initial: { checkIn: string | null; checkOut: string | null; adults: number; children: number; purpose: Purpose };
+  /** 日程が未選択のときに、カレンダーで最初に表示する月 */
+  initialMonth: string | null;
   payment: { mode: "stripe" | "demo" | "unavailable"; publishableKey: string | null };
   uploadEnabled: boolean;
   demo: boolean;
@@ -219,7 +221,8 @@ export function BookFlow(props: Props) {
           setFieldErrors((prev) => ({ ...prev, [idx]: { ...prev[idx], [field]: errorText(data.error) } }));
         }
         setFormError(errorText(data.error, data.details));
-        if (data.error === "unavailable") setStep(1);
+        // 手続き中に空室や条件が変わった場合は、日程の選び直しへ戻る
+        if (["unavailable", "min_nights", "max_nights", "no_check_in", "no_check_out"].includes(data.error)) setStep(1);
         return;
       }
       setCheckout(data as CheckoutData);
@@ -336,6 +339,7 @@ export function BookFlow(props: Props) {
                       checkOut={stay.checkOut}
                       onChange={(checkIn, checkOut) => setStay((s) => ({ ...s, checkIn, checkOut }))}
                       minNightsDefault={props.minNightsDefault}
+                      initialMonth={props.initialMonth}
                     />
                   </div>
                 </section>

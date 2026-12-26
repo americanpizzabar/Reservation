@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowLeftRight,
   CalendarRange,
   ChartColumn,
   Building2,
@@ -22,6 +23,7 @@ export const ADMIN_NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/admin/properties", label: "物件", icon: Building2 },
   { href: "/admin/registry", label: "宿泊者名簿", icon: Users },
   { href: "/admin/accounting", label: "会計・CSV", icon: ChartColumn },
+  { href: "/admin/beds24", label: "Beds24連携", icon: ArrowLeftRight },
   { href: "/admin/sync", label: "同期モニター", icon: RefreshCcw },
   { href: "/admin/inquiries", label: "お問い合わせ", icon: Inbox },
 ];

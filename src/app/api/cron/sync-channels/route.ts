@@ -9,7 +9,7 @@ import { refreshPublicPages } from "@/lib/public-pages";
  * GET|POST /api/cron/sync-channels
  * Vercel Cron（Authorization: Bearer $CRON_SECRET）または外部スケジューラから実行
  *   ?types=rates,ical  同期種別の限定（省略時は両方）
- *   ?stale=1           前回同期から一定時間（iCal 15分 / 価格 6時間）経過した物件のみ
+ *   ?stale=1           前回同期から一定時間（iCal 15分 / 価格 6時間 / Beds24 10分）経過した物件のみ
  */
 async function handle(request: Request) {
   const secret = env.cronSecret;

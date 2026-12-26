@@ -58,5 +58,23 @@ export const bundledMigrations: BundledMigration[] = [
       "\nALTER TABLE `properties` ADD `entity_phone` text;",
       "\nALTER TABLE `properties` ADD `entity_representative` text;"
     ]
+  },
+  {
+    "tag": "0003_beds24",
+    "folderMillis": 1798274865422,
+    "hash": "1af0e3d80e01dd1af88b8e2cb26bb9828ff6c54826008be261e4780cd198b485",
+    "sql": [
+      "CREATE TABLE `channel_connections` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`refresh_token_enc` text,\n\t`access_token_enc` text,\n\t`access_token_expires_at` integer,\n\t`account` text,\n\t`connected_at` integer,\n\t`last_error` text,\n\t`last_webhook_at` integer,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n",
+      "\nALTER TABLE `bookings` ADD `channel_push_attempted_at` integer;",
+      "\nALTER TABLE `bookings` ADD `channel_issue` text;",
+      "\nALTER TABLE `bookings` ADD `finalize_lease_until` integer;",
+      "\nALTER TABLE `daily_inventory_rates` ADD `max_nights` integer;",
+      "\nALTER TABLE `daily_inventory_rates` ADD `no_check_in` integer DEFAULT false NOT NULL;",
+      "\nALTER TABLE `daily_inventory_rates` ADD `no_check_out` integer DEFAULT false NOT NULL;",
+      "\nALTER TABLE `daily_inventory_rates` ADD `channel_blackout` integer DEFAULT false NOT NULL;",
+      "\nALTER TABLE `properties` ADD `beds24_settings` text;",
+      "\nALTER TABLE `properties` ADD `beds24_status` text;",
+      "\nALTER TABLE `properties` ADD `channel_sync_requested_at` integer;"
+    ]
   }
 ];

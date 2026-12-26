@@ -29,13 +29,14 @@ export default async function LegalPage({ params }: PageProps<"/[locale]/legal/[
   setRequestLocale(locale);
   const t = await getTranslations("legal");
   const property = await getSiteProperty();
-  const content = legalContent(doc, locale, {
+  const operator = {
     name: property ? operatorName(property, locale) : "LUMINA FUJI",
     address: (locale === "en" ? property?.entityAddressEn : null) || property?.entityAddress || null,
     phone: property?.entityPhone ?? null,
     representative: property?.entityRepresentative ?? null,
     email: property?.contactEmail ?? null,
-  });
+  };
+  const content = legalContent(doc, locale, operator, { channelManager: property?.syncProvider === "beds24" });
 
   return (
     <main className="tone-light">

@@ -3,16 +3,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { resendConfirmationAction } from "@/app/admin/_actions/bookings";
+import { ChannelBookingActions } from "@/components/admin/channel-booking-actions";
 import { CancelBookingForm } from "@/components/admin/cancel-form";
 import { CopyButton } from "@/components/admin/copy-button";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { BookingStatusBadge, btnOutline, PageHeader, Panel, PaymentStatusBadge, rowCls, tableWrap, td, th } from "@/components/admin/ui";
+import { channelPushLabel, isRegistering } from "@/lib/admin/labels";
 import { refundPreview } from "@/lib/booking/cancel";
 import { getBookingById, getBookingGuests } from "@/lib/booking/service";
 import { countryOptions } from "@/lib/countries";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { portalUrl } from "@/lib/email/notifications";
-import { env, isEmailEnabled, isR2Enabled } from "@/lib/env";
+import { isEmailEnabled, isR2Enabled, isStripeTestMode } from "@/lib/env";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById } from "@/lib/properties";
 
@@ -20,12 +22,6 @@ export const metadata: Metadata = { title: "予約詳細" };
 
 const PURPOSE = { stay: "宿泊", studio: "撮影利用", showroom: "ショールーム体験" } as const;
 const SOURCE = { synced: "同期", override: "上書き", fallback: "デフォルト" } as const;
-const CHANNEL_PUSH = {
-  pending: "未送信",
-  pushed: "外部チャネルへ送信済み",
-  skipped: "対象外（iCal エクスポートで連携）",
-  failed: "送信失敗（同期モニターを確認）",
-} as const;
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -46,7 +42,7 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
   const preview = refundPreview(booking, property);
   const paid = booking.paymentStatus !== "unpaid";
   const breakdown = booking.priceBreakdown;
-  const testMode = env.stripeSecretKey?.startsWith("sk_test_");
+  const testMode = isStripeTestMode();
   const portal = portalUrl(booking);
 
   return (
@@ -83,6 +79,12 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
         <p role="status" className="mb-6 border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
           予約をキャンセルしました。返金額 {formatJPY(booking.refundAmount)}
           {sp.notified === "1" ? "・ゲストへキャンセル通知を送信しました" : ""}
+        </p>
+      ) : null}
+
+      {isRegistering(booking) ? (
+        <p className="mb-6 border border-amber/40 bg-amber/5 px-4 py-3 text-sm leading-6 text-mist">
+          お客様はお支払いの入力を終えていて、Beds24 への登録を待っています。登録できしだい請求して、予約を確定します。30分たっても登録できなければ、請求せずに終えてお客様へ知らせます。
         </p>
       ) : null}
 
@@ -240,9 +242,11 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
                 <CopyButton value={portal} label="URLをコピー" />
               </Row>
               <Row label="確認メール">{booking.confirmationEmailSentAt ? `送信済み（${formatDateTime(booking.confirmationEmailSentAt, "ja")}）` : "未送信"}</Row>
-              <Row label="チャネル連携">
-                {CHANNEL_PUSH[booking.channelPushStatus]}
-                {booking.externalBookingId ? <span className="ml-2 text-xs text-fog">外部ID {booking.externalBookingId}</span> : null}
+              <Row label={property.syncProvider === "beds24" ? "Beds24" : "チャネル連携"}>
+                {channelPushLabel(booking)}
+                {booking.externalBookingId ? <span className="ml-2 text-xs text-fog">予約ID {booking.externalBookingId}</span> : null}
+                {booking.channelIssue ? <span className="mt-1 block text-xs leading-5 text-danger">{booking.channelIssue}</span> : null}
+                <ChannelBookingActions booking={booking} linked={property.syncProvider === "beds24"} className="mt-2" />
               </Row>
             </dl>
             {booking.status === "confirmed" ? (
@@ -264,6 +268,7 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
                 refundPercent={preview.refundPercent}
                 paid={paid}
                 confirmed={booking.status === "confirmed"}
+                registering={isRegistering(booking)}
               />
             </Panel>
           ) : null}

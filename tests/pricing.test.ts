@@ -154,6 +154,22 @@ describe("nightStatus / validateStay", () => {
       dates: ["2027-01-11"],
     });
   });
+
+  it("applies the arrival and departure rules synced from Beds24", () => {
+    const rows = new Map([
+      ["2027-01-10", row({ date: "2027-01-10", minNights: 1, maxNights: 2 })],
+      ["2027-01-12", row({ date: "2027-01-12", minNights: 1, noCheckIn: true })],
+      ["2027-01-14", row({ date: "2027-01-14", minNights: 1, noCheckOut: true })],
+    ]);
+    const stay = (checkIn: string, checkOut: string) => validateStay({ ...base, minNightsDefault: 1, rows, checkIn, checkOut });
+    expect(stay("2027-01-10", "2027-01-11")).toBeNull();
+    expect(stay("2027-01-10", "2027-01-13")).toEqual({ code: "max_nights", maxNights: 2 });
+    expect(stay("2027-01-12", "2027-01-13")).toEqual({ code: "no_check_in" });
+    // チェックイン不可の日も、滞在の途中なら泊まれる
+    expect(stay("2027-01-11", "2027-01-13")).toBeNull();
+    expect(stay("2027-01-13", "2027-01-14")).toEqual({ code: "no_check_out" });
+    expect(stay("2027-01-13", "2027-01-15")).toBeNull();
+  });
 });
 
 describe("effectiveMinNights", () => {

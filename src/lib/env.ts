@@ -73,8 +73,10 @@ export const env = {
   get syncDaysAhead() {
     return Math.min(540, Math.max(30, Number(read("SYNC_DAYS_AHEAD") ?? 365)));
   },
-  get strictLiveVerify() {
-    return read("STRICT_LIVE_VERIFY") === "true";
+  /** 決済前に空室を確認できないとき予約を止めるか（未設定なら同期方式ごとの既定に従う：Beds24 は止める） */
+  get strictLiveVerify(): boolean | undefined {
+    const v = read("STRICT_LIVE_VERIFY");
+    return v === undefined ? undefined : v === "true";
   },
   get allowDemoPayments() {
     return read("ALLOW_DEMO_PAYMENTS") === "true";
@@ -95,7 +97,7 @@ export const env = {
   get beds24() {
     return {
       refreshToken: read("BEDS24_REFRESH_TOKEN"),
-      apiBase: read("BEDS24_API_BASE") ?? "https://beds24.com/api/v2",
+      apiBase: (read("BEDS24_API_BASE") ?? "https://beds24.com/api/v2").replace(/\/$/, ""),
     };
   },
 };
@@ -105,14 +107,18 @@ export function isDemoMode(): boolean {
   return !env.tursoUrl;
 }
 
+/** Stripe のテスト用の鍵か（実際の請求は発生しない） */
+export function isStripeTestMode(): boolean {
+  return /^(sk|rk)_test_/.test(env.stripeSecretKey ?? "");
+}
+
 /**
  * デモモード（Turso未設定）は外部への副作用を持たないサンドボックスとして動作させる。
- * Stripe はテストキー（sk_test_）の場合のみデモモードでも有効。
+ * Stripe はテスト用の鍵の場合のみデモモードでも有効。
  */
 export function isStripeEnabled(): boolean {
-  const key = env.stripeSecretKey;
-  if (!key || !env.stripePublishableKey) return false;
-  return !isDemoMode() || key.startsWith("sk_test_");
+  if (!env.stripeSecretKey || !env.stripePublishableKey) return false;
+  return !isDemoMode() || isStripeTestMode();
 }
 
 /** Stripe 未設定でデモ決済を許可するか（本番DB接続時は明示的に許可した場合のみ） */

@@ -108,6 +108,10 @@ export type CalendarDay = {
   basePrice: number | null;
   /** この日にチェックインする場合の最低泊数 */
   minNights: number;
+  /** 以下は、条件がある日だけに付く（Beds24 で設定した最長泊数・チェックイン不可・チェックアウト不可） */
+  maxNights?: number;
+  noCheckIn?: true;
+  noCheckOut?: true;
 };
 
 /** 公開用カレンダー（日別の空き状況・算出済料金） */
@@ -132,6 +136,9 @@ export async function buildPublicCalendar(property: Property, from: ISODate, to:
       price: status === "available" ? priced.price : null,
       basePrice: status === "available" ? priced.basePrice : null,
       minNights,
+      ...(row?.maxNights != null ? { maxNights: row.maxNights } : {}),
+      ...(row?.noCheckIn ? { noCheckIn: true as const } : {}),
+      ...(row?.noCheckOut ? { noCheckOut: true as const } : {}),
     });
   }
   return days;

@@ -10,7 +10,7 @@ import { runMaintenance } from "@/lib/booking/maintenance";
 import { syncAllProperties, syncProperty } from "@/lib/channel-sync/service";
 import { refreshPublicPages } from "@/lib/public-pages";
 
-const LABEL: Record<string, string> = { rates: "価格", ical: "iCal" };
+const LABEL: Record<string, string> = { rates: "空室・料金", ical: "iCal" };
 
 export async function syncNowAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await requireAdmin();

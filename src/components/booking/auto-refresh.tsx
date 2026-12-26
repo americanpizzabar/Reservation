@@ -3,20 +3,25 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-/** 決済確認中の画面を一定間隔で再取得（最大 attempts 回） */
-export function AutoRefresh({ intervalMs = 4000, attempts = 8 }: { intervalMs?: number; attempts?: number }) {
+/** 確認中の画面を自動で更新する（最初の30秒は4秒ごと、その後は20秒ごと。minutes を過ぎたら止める） */
+export function AutoRefresh({ minutes = 0.5 }: { minutes?: number }) {
   const router = useRouter();
   useEffect(() => {
-    let count = 0;
-    const timer = setInterval(() => {
-      count += 1;
-      if (count > attempts) {
-        clearInterval(timer);
-        return;
-      }
-      router.refresh();
-    }, intervalMs);
-    return () => clearInterval(timer);
-  }, [router, intervalMs, attempts]);
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const elapsed = Date.now() - started;
+      if (elapsed >= minutes * 60_000) return;
+      timer = setTimeout(
+        () => {
+          router.refresh();
+          schedule();
+        },
+        elapsed < 30_000 ? 4_000 : 20_000,
+      );
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [router, minutes]);
   return null;
 }

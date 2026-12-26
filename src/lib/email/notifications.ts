@@ -4,6 +4,7 @@ import type { Booking, Inquiry, Property } from "@/db/schema";
 import { BookingConfirmationEmail } from "@/emails/booking-confirmation";
 import { CancellationEmail } from "@/emails/cancellation";
 import { InquiryEmail } from "@/emails/inquiry";
+import { NotCompletedEmail } from "@/emails/not-completed";
 import { OwnerBookingEmail } from "@/emails/owner-booking";
 import { SyncAlertEmail } from "@/emails/sync-alert";
 import { localePrefix } from "@/i18n/routing";
@@ -44,6 +45,27 @@ export async function sendCancellationNotice(booking: Booking, property: Propert
     to: booking.guestEmail,
     subject: ja ? `【${property.name}】ご予約キャンセルのお知らせ（${booking.bookingCode}）` : `[${property.name}] Reservation cancelled (${booking.bookingCode})`,
     react: createElement(CancellationEmail, { booking, property, refundAmount }),
+    replyTo: ownerRecipients(property)[0],
+  });
+}
+
+/** 支払いの手続き後に予約が成立しなかったお知らせ */
+export async function sendBookingNotCompleted(booking: Booking, property: Property, reason: "conflict" | "not_completed"): Promise<boolean> {
+  const ja = booking.locale === "ja";
+  const params = new URLSearchParams({
+    ...(reason === "conflict" ? {} : { checkIn: booking.checkIn, checkOut: booking.checkOut }),
+    adults: String(booking.adults),
+    children: String(booking.children),
+  });
+  return sendEmail({
+    to: booking.guestEmail,
+    subject: ja ? `【${property.name}】ご予約は確定していません（${booking.bookingCode}）` : `[${property.name}] Your reservation was not confirmed (${booking.bookingCode})`,
+    react: createElement(NotCompletedEmail, {
+      booking,
+      property,
+      reason,
+      bookingUrl: `${getSiteUrl()}${localePrefix(booking.locale)}/book/${property.slug}?${params}`,
+    }),
     replyTo: ownerRecipients(property)[0],
   });
 }

@@ -73,7 +73,8 @@ export function errorMessageArgs(error: StayValidationError): [string, Record<st
     case "too_far":
       return ["too_far", { maxDays: error.maxDays }];
     case "too_long":
-      return ["too_long", { maxNights: error.maxNights }];
+    case "max_nights":
+      return [error.code, { maxNights: error.maxNights }];
     default:
       return [error.code, {}];
   }

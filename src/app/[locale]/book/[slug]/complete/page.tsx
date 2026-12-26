@@ -7,9 +7,9 @@ import { Emblem } from "@/components/site/brand";
 import { buttonVariants } from "@/components/ui/button";
 import type { Booking } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
-import { finalizeStripePayment, type PaymentState } from "@/lib/booking/payment";
+import { finalizePayment, type PaymentState } from "@/lib/booking/payment";
 import { runPostConfirmation } from "@/lib/booking/post-confirm";
-import { CONFLICT_CANCELLATION_REASON, getBookingById } from "@/lib/booking/service";
+import { getBookingById } from "@/lib/booking/service";
 import { formatDate } from "@/lib/dates";
 import { isEmailEnabled } from "@/lib/env";
 import { safeEqual } from "@/lib/ids";
@@ -22,22 +22,23 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
-async function resolveState(booking: Booking, paymentIntentId?: string): Promise<{ state: PaymentState; booking: Booking }> {
-  if (booking.status === "confirmed") return { state: "confirmed", booking };
-  if (booking.status === "cancelled") {
-    return { state: booking.cancellationReason === CONFLICT_CANCELLATION_REASON ? "conflict" : "cancelled", booking };
-  }
-  if (booking.paymentMethod !== "stripe") {
-    return { state: booking.status === "expired" ? "expired" : "requires_payment", booking };
-  }
+type Resolved = {
+  state: PaymentState;
+  booking: Booking;
+  /** 支払いは済み、予約システム（Beds24）への登録を待っている */
+  registering: boolean;
+};
+
+async function resolveState(booking: Booking, paymentIntentId?: string): Promise<Resolved> {
+  if (booking.status === "confirmed") return { state: "confirmed", booking, registering: false };
   try {
-    const result = await finalizeStripePayment(booking.id, paymentIntentId);
-    if (!result) return { state: "requires_payment", booking };
+    const result = await finalizePayment(booking.id, { paymentIntentId });
+    if (!result) return { state: "requires_payment", booking, registering: false };
     if (result.newlyConfirmed) after(() => runPostConfirmation(booking.id));
-    return { state: result.state, booking: result.booking };
+    return { state: result.state, booking: result.booking, registering: Boolean(result.resumable) };
   } catch (error) {
     console.error("[complete] finalize failed", error);
-    return { state: "processing", booking };
+    return { state: "processing", booking, registering: false };
   }
 }
 
@@ -63,7 +64,7 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
     );
   }
 
-  const { state, booking } = await resolveState(found, str(sp.payment_intent));
+  const { state, booking, registering } = await resolveState(found, str(sp.payment_intent));
   const property = await getPropertyById(booking.propertyId);
   const portalHref = `/stays/${booking.bookingCode}?t=${encodeURIComponent(booking.accessToken)}`;
 
@@ -105,10 +106,11 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
   if (state === "processing") {
     return (
       <Shell>
-        <AutoRefresh />
+        <AutoRefresh minutes={registering ? 40 : 0.5} />
         <LoaderCircle className="h-10 w-10 animate-spin text-accent" strokeWidth={1.3} aria-hidden />
-        <h1 className="h-section mt-7">{t("booking.processingTitle")}</h1>
-        <p className="lead mt-5">{t("booking.processingLead")}</p>
+        <h1 className="h-section mt-7">{t(registering ? "booking.registeringTitle" : "booking.processingTitle")}</h1>
+        <p className="lead mt-5">{t(registering ? "booking.registeringLead" : "booking.processingLead")}</p>
+        {registering && isEmailEnabled() ? <p className="lead mt-3">{t("booking.registeringEmail", { email: booking.guestEmail })}</p> : null}
         <p className="label mt-8">
           {t("booking.bookingCode")}: <span className="tabular-nums text-fg">{booking.bookingCode}</span>
         </p>
@@ -117,13 +119,19 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
   }
 
   const conflict = state === "conflict";
+  const notCompleted = state === "not_completed";
+  // ほかの予約と重なったときは、埋まった日程を選んだ状態にせず、同じ月を開いて選び直してもらう
+  const dates = conflict ? `month=${booking.checkIn.slice(0, 7)}` : `checkIn=${booking.checkIn}&checkOut=${booking.checkOut}`;
   return (
     <Shell>
       <CircleAlert className="h-10 w-10 text-alert" strokeWidth={1.3} aria-hidden />
-      <h1 className="h-section mt-7">{t(conflict ? "booking.conflictTitle" : "booking.failedTitle")}</h1>
-      <p className="lead mt-5">{t(conflict ? "booking.conflictLead" : "booking.failedLead")}</p>
+      <h1 className="h-section mt-7">{t(conflict || notCompleted ? "booking.conflictTitle" : "booking.failedTitle")}</h1>
+      <p className="lead mt-5">{t(conflict ? "booking.conflictLead" : notCompleted ? "booking.notCompletedLead" : "booking.failedLead")}</p>
+      {conflict || notCompleted ? (
+        <p className="lead mt-3">{t(booking.paymentStatus === "unpaid" ? "booking.notCharged" : "booking.refundedInFull")}</p>
+      ) : null}
       <Link
-        href={`/book/${slug}?checkIn=${booking.checkIn}&checkOut=${booking.checkOut}&adults=${booking.adults}&children=${booking.children}`}
+        href={`/book/${slug}?${dates}&adults=${booking.adults}&children=${booking.children}`}
         className={buttonVariants({ variant: conflict ? "outline" : "primary", className: "mt-10" })}
       >
         {conflict ? t("booking.chooseOtherDates") : t("booking.restart")}

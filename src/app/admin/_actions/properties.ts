@@ -223,10 +223,14 @@ export async function updatePropertyAction(_prev: ActionResult, formData: FormDa
   const db = await getDb();
   const [before] = await db.select().from(properties).where(eq(properties.id, id)).limit(1);
   if (!before) return fail("物件が見つかりません");
+  // Beds24 との連携は「Beds24連携」の画面だけで切り替える（部屋の確認と最初の取り込みが必要なため）
+  const linked = before.syncProvider === "beds24";
+  if (linked !== (parsed.data.syncProvider === "beds24")) return fail("Beds24 との連携の開始と解除は「Beds24連携」から行ってください");
   await db
     .update(properties)
     .set({
       ...parsed.data,
+      ...(linked ? { externalPropertyId: before.externalPropertyId } : {}),
       cancellationPolicy: policy,
       amenities,
       featureTagsJa: splitTags(String(formData.get("featureTagsJa") ?? "")),

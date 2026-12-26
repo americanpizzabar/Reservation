@@ -6,13 +6,17 @@ import { AdminNav } from "@/components/admin/nav";
 import { Wordmark } from "@/components/site/brand";
 import { getDb } from "@/db/client";
 import { inquiries } from "@/db/schema";
+import { channelAttentionCount } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
 import { isDemoMode, isEmailEnabled, isR2Enabled, isStripeEnabled } from "@/lib/env";
 
 export default async function AdminPanelLayout({ children }: LayoutProps<"/admin">) {
   const session = await requireAdmin();
   const db = await getDb();
-  const [newInquiries] = await db.select({ n: count() }).from(inquiries).where(eq(inquiries.status, "new"));
+  const [[newInquiries], attention] = await Promise.all([
+    db.select({ n: count() }).from(inquiries).where(eq(inquiries.status, "new")),
+    channelAttentionCount(),
+  ]);
   const demo = isDemoMode();
   const services = [
     { label: "Stripe", on: isStripeEnabled() },
@@ -32,7 +36,7 @@ export default async function AdminPanelLayout({ children }: LayoutProps<"/admin
             サイトを表示 <ExternalLink className="h-3 w-3" />
           </Link>
         </div>
-        <AdminNav badges={{ "/admin/inquiries": newInquiries?.n ?? 0 }} />
+        <AdminNav badges={{ "/admin/inquiries": newInquiries?.n ?? 0, "/admin/beds24": attention }} />
         <div className="mt-auto hidden border-t border-line px-6 py-5 lg:block">
           <div className="flex flex-wrap gap-1.5">
             {services.map((s) => (

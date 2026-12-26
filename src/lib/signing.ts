@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { env, isDemoMode } from "./env";
 import { safeEqual } from "./ids";
 
@@ -48,4 +48,32 @@ export function readToken(token: string | null | undefined): string | null {
   const exp = Number(body.slice(idx + 1));
   if (!Number.isFinite(exp) || exp < Date.now() / 1000) return null;
   return body.slice(0, idx);
+}
+
+/* -------------------------------------------------------------------------- */
+/* 保存時の暗号化（外部サービスのトークンをDBに置くため）                          */
+/*   AES-256-GCM。鍵は署名鍵から用途ごとに派生させる                               */
+/* -------------------------------------------------------------------------- */
+function encryptionKey(purpose: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", signingSecret(), "lumina-secret-box", purpose, 32));
+}
+
+export function sealSecret(plain: string, purpose: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(purpose), iv);
+  const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), body.toString("base64url")].join(".");
+}
+
+/** 復号できないとき（鍵が変わった・値が壊れている）は null */
+export function openSecret(sealed: string | null | undefined, purpose: string): string | null {
+  const [version, iv, tag, body] = (sealed ?? "").split(".");
+  if (version !== "v1" || !iv || !tag || !body) return null;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(purpose), Buffer.from(iv, "base64url"), { authTagLength: 16 });
+    decipher.setAuthTag(Buffer.from(tag, "base64url"));
+    return Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
 }

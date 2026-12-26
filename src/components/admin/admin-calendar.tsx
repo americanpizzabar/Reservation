@@ -14,7 +14,7 @@ function dow(date: string) {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
 }
 
-export function AdminCalendar({ propertyId, days, today }: { propertyId: string; days: AdminCalendarDay[]; today: string }) {
+export function AdminCalendar({ propertyId, days, today, beds24 }: { propertyId: string; days: AdminCalendarDay[]; today: string; beds24: boolean }) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [end, setEnd] = useState<string | null>(null);
   const from = anchor && end ? (anchor < end ? anchor : end) : anchor;
@@ -66,7 +66,7 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
                 className={cn(
                   "relative flex min-h-[92px] cursor-pointer flex-col items-stretch border-b border-r border-line p-1.5 text-left transition-colors",
                   past ? "bg-ink-950 opacity-45" : "bg-ink-900 hover:bg-ink-800",
-                  d.ownerBlocked && !d.booking && "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(255,255,255,0.04)_6px,rgba(255,255,255,0.04)_12px)]",
+                  (d.ownerBlocked || d.blackout) && !d.booking && "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,rgba(255,255,255,0.04)_6px,rgba(255,255,255,0.04)_12px)]",
                   selected && "outline outline-1 -outline-offset-1 outline-amber bg-amber/10",
                 )}
                 aria-pressed={Boolean(selected)}
@@ -85,19 +85,24 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
                 </span>
                 <span className="price mt-1 text-[0.8rem] text-paper">¥{d.price.toLocaleString("ja-JP")}</span>
                 {d.minNightsSource === "manual" ? (
-                  <span className="text-[0.6rem] text-amber" title="管理画面で設定（Airbnb同期より優先）">最低{d.minNights}泊・手動</span>
+                  <span className="text-[0.6rem] text-amber" title="管理画面で設定（同期した値より優先）">最低{d.minNights}泊・手動</span>
                 ) : d.minNights > 1 ? (
-                  <span className="text-[0.6rem] text-fog" title={d.minNightsSource === "synced" ? "Airbnb等から同期" : "物件の既定値"}>
+                  <span className="text-[0.6rem] text-fog" title={d.minNightsSource === "synced" ? (beds24 ? "Beds24から同期" : "Airbnb等から同期") : "物件の既定値"}>
                     最低{d.minNights}泊{d.minNightsSource === "synced" ? "・同期" : ""}
                   </span>
                 ) : null}
+                {d.limits.length ? <span className="text-[0.6rem] text-fog">{d.limits.join("・")}</span> : null}
                 <span className="mt-auto">
                   {d.booking ? (
                     <span className="block truncate bg-amber/90 px-1 text-[0.62rem] text-ink-950">
                       {d.booking.code} {d.booking.guestName}
                     </span>
+                  ) : d.blackout ? (
+                    <span className="block truncate border border-line-strong px-1 text-[0.62rem] text-mist">休止（Beds24）</span>
                   ) : d.icalBlocked ? (
-                    <span className="block truncate bg-mist/30 px-1 text-[0.62rem] text-paper">他チャネル予約</span>
+                    <span className="block truncate bg-mist/30 px-1 text-[0.62rem] text-paper">
+                      {beds24 ? (d.syncedPrice == null ? "受付停止（料金なし）" : "他サイトの予約など") : "他チャネル予約"}
+                    </span>
                   ) : d.ownerBlocked ? (
                     <span className="block truncate border border-line-strong px-1 text-[0.62rem] text-mist">オーナーブロック</span>
                   ) : d.status === "held" ? (
@@ -110,7 +115,7 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[0.7rem] text-fog">
           <span>
-            <span className="text-mist">同期</span>＝Airbnb等の価格×掛け率
+            <span className="text-mist">同期</span>＝{beds24 ? "Beds24の料金" : "Airbnb等の価格"}×掛け率
           </span>
           <span>
             <span className="text-amber">上書</span>＝手動設定（最優先）
@@ -159,12 +164,12 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
           </div>
 
           <div className="border border-line bg-ink-900 p-4">
-            <p className={labelCls}>オーナーブロック（自社サイト・iCal エクスポートで販売停止）</p>
+            <p className={labelCls}>{beds24 ? "休止日（Beds24 に設定し、Airbnb などにも反映）" : "オーナーブロック（自社サイト・iCal エクスポートで販売停止）"}</p>
             <div className="grid grid-cols-2 gap-2">
               <ActionForm action={updateCalendarAction}>
                 {hidden}
                 <input type="hidden" name="op" value="block" />
-                <SubmitButton className={`${btnOutline} w-full`}>ブロック</SubmitButton>
+                <SubmitButton className={`${btnOutline} w-full`}>{beds24 ? "休止にする" : "ブロック"}</SubmitButton>
               </ActionForm>
               <ActionForm action={updateCalendarAction}>
                 {hidden}
@@ -188,7 +193,7 @@ export function AdminCalendar({ propertyId, days, today }: { propertyId: string;
               <SubmitButton className={`${btnOutline} w-full`}>解除（同期値・物件既定に戻す）</SubmitButton>
             </ActionForm>
             <p className="mt-2 text-[0.7rem] leading-5 text-fog">
-              手動設定は Airbnb 同期で上書きされず、同期値より優先されます。1 を設定すると、Airbnb 側が2泊以上でも自社サイトでは1泊から予約できます。
+              手動設定は同期で上書きされず、同期した値より優先されます。1 を設定すると、{beds24 ? "Beds24" : "Airbnb"} 側が2泊以上でも自社サイトでは1泊から予約できます。
             </p>
           </div>
         </fieldset>

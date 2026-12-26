@@ -2,7 +2,7 @@
 
 山中湖・平野の一棟貸切ヴィラ「LUMINA FUJI」を、自社サイトで直接販売するための予約Webアプリです。
 公開サイトは LUMINA FUJI 専用です（データ構造と管理画面は複数物件に対応しているので、将来の追加にも使えます）。
-Airbnb の価格・空室と連動し（Phase 1：ミラーリング＋iCal 双方向同期／Phase 2：Beds24 へ切替可能）、
+Airbnb の価格・空室と連動し（Phase 1：ミラーリング＋iCal 双方向同期／Phase 2：Beds24 と直接連携）、
 Stripe で決済、宿泊者名簿（旅券情報）の取得、ゲスト向け予約確認ページ、オーナー向け管理画面までを備えます。
 
 - **Next.js 16**（App Router / Server Actions / Turbopack）・React 19・Tailwind CSS v4
@@ -25,7 +25,7 @@ Stripe で決済、宿泊者名簿（旅券情報）の取得、ゲスト向け�
 | ご利用案内 `/guide` | チェックイン・チェックアウト、ハウスルール、キャンセル規定、届出番号・運営者、よくある質問 |
 | お問い合わせ `/contact` | 宿泊・撮影・照明見学の問い合わせフォーム |
 | 予約 `/book/[slug]` | 3ステップ：日程・人数・目的・オプション → 宿泊者名簿（全員分・国外居住者は旅券番号と旅券画像）→ 決済（仮押さえタイマー付き） |
-| 予約完了 `/book/[slug]/complete` | 決済確認（Webhook 待ちは自動更新）、在庫競合時は自動キャンセル＆全額返金の案内 |
+| 予約完了 `/book/[slug]/complete` | 決済と予約の確認（確認待ちのあいだは自動更新）。ほかの予約と重なったときは、請求しないこと（または全額返金）と、別の日程の選び方を案内 |
 | 予約確認 `/stays/[code]` | 確認メール・完了画面の専用URL（署名付き）でアクセス。スマートロック暗証番号（チェックイン当日に表示）、チェックイン案内、領収書PDF、カレンダー登録(.ics) |
 | 規約 `/legal/*` | 利用規約・プライバシーポリシー・特定商取引法に基づく表記 |
 
@@ -41,6 +41,7 @@ Stripe で決済、宿泊者名簿（旅券情報）の取得、ゲスト向け�
 - **ダッシュボード**：本日のチェックイン/アウト、滞在中、今後の予約、売上、稼働率（自社/外部）、同期エラー
 - **予約管理**：検索・絞り込み、詳細（料金明細・宿泊者名簿・決済・スマートロック暗証番号）、**キャンセル＆返金**（規定返金額を自動算出・金額調整可）、確認メール再送、領収書PDF
 - **カレンダー・料金**：物件ごとの月表示。期間を選んで **料金上書き／オーナーブロック／最低泊数** を設定（同期価格・上書き・既定単価の別を表示）。最低泊数は「管理画面の設定 ＞ Airbnb から同期した値 ＞ 物件の既定値」の順に適用され、管理画面の設定は同期で上書きされません
+- **Beds24連携**：招待コードでの接続、部屋と料金の選択、変更通知のURL、取り込みの状況、確認が必要な予約（登録・取消のやり直し）。仕様と設定の手順は [docs/beds24.md](docs/beds24.md)
 - **物件**：基本情報、料金設定（掛け率・既定単価・清掃費・宿泊税・消費税）、キャンセル規定エディタ、許認可（民泊/旅館業）・インボイス登録番号、写真・動画（R2 直接アップロード）、オプション、iCal エクスポートURL
 - **宿泊者名簿**：期間・物件で抽出、CSV出力（旅券画像は管理者のみ閲覧可能な期限付きURL）
 - **会計・CSV**：月次サマリー、標準CSV、**freee 取引インポート形式** CSV
@@ -72,7 +73,7 @@ npm run dev          # http://localhost:3000
 その他のコマンド：
 
 ```bash
-npm test             # 単体テスト（料金計算・iCal・返金・CSV/会計・入力検証・署名）
+npm test             # 単体テスト（料金計算・iCal・Beds24・返金・CSV/会計・入力検証・署名）
 npm run typecheck    # 型チェック
 npm run build        # 本番ビルド（TURSO_DATABASE_URL があればマイグレーションも適用）
 npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に新しい漢字を使ったとき）
@@ -108,15 +109,17 @@ npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に
 ### 3. 決済（Stripe）
 1. `STRIPE_SECRET_KEY` / `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` を設定
 2. Stripe ダッシュボード → Webhook に `https://<ドメイン>/api/webhooks/stripe` を追加し、次のイベントを選択
-   - `payment_intent.succeeded` / `payment_intent.payment_failed` / `charge.refunded` / `charge.dispute.created`
+   - `payment_intent.succeeded` / `payment_intent.payment_failed` / `payment_intent.amount_capturable_updated` / `charge.refunded` / `charge.dispute.created`
+   - `payment_intent.amount_capturable_updated` は Beds24 連携で使います（請求の前に、カードの利用枠を押さえたことの通知）
 3. 署名シークレットを `STRIPE_WEBHOOK_SECRET` に設定
 
-決済直前に「仮押さえ（`HOLD_MINUTES`、既定10分）」と「外部チャネルのライブ空室確認」を行い、
-支払い後に在庫が競合していた場合は自動でキャンセル・全額返金します。
+決済直前に「仮押さえ（`HOLD_MINUTES`、既定10分）」と「外部チャネルのライブ空室確認」を行います。
+Beds24 連携では、Beds24 に登録できてからカードに請求するため、満室なら請求しません。
+ほかの同期方式では、支払い後に在庫が競合していた場合に自動でキャンセル・全額返金します。
 
 ### 4. メール（Resend）
 - `RESEND_API_KEY`、`EMAIL_FROM`（Resend で認証済みドメインのアドレス）、`OWNER_NOTIFICATION_EMAIL`（オーナー通知先）
-- 送信内容：予約確定（ゲスト・オーナー）、キャンセル、お問い合わせ受付、同期エラー通知
+- 送信内容：予約確定（ゲスト・オーナー）、予約不成立のお知らせ（ゲスト）、キャンセル、お問い合わせ受付、同期エラー通知
 
 ### 5. 写真・旅券画像（Cloudflare R2）
 1. バケットを2つ作成：公開用（物件写真）と非公開用（旅券画像）
@@ -136,19 +139,21 @@ npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に
 ```
 
 ### 6. Airbnb との連携（価格・空室）
-物件ごとに管理画面「物件 → チャネル同期」で方式を選びます。
+物件ごとに管理画面「物件 → チャネル同期」で方式を選びます（Beds24 だけは「Beds24連携」の画面で設定します）。
 
 | 方式 | 内容 |
 | --- | --- |
 | `airbnb_mirror`（Phase 1） | Airbnb の公開価格・空室・最低泊数を取得し、**掛け率**（例 0.95）を掛けて自社価格にします。取得方式は `AIRBNB_PRICE_STRATEGY`（`calendar` / `sampling` / `feed`）。外部の価格フィードを使う `feed` が最も安定します |
-| `beds24`（Phase 2） | Beds24 API（`BEDS24_REFRESH_TOKEN`）で価格・在庫を取得し、予約を送信 |
+| `beds24`（Phase 2） | Beds24 を空室と料金の元にします。予約は Beds24 に登録してから請求・確定し、取消や休止日も反映します。管理画面「Beds24連携」で接続します（[docs/beds24.md](docs/beds24.md)） |
 | `manual` | 同期なし（管理画面の料金上書き・既定単価で運用） |
+
+Beds24 とつないだときは、次の iCal は使いません（Airbnb に登録したURLは外してください）。
 
 - **iCal 取込**：Airbnb の「カレンダーをエクスポート」URLを物件の「Airbnb iCal URL」に登録 → Airbnb の予約日を自動ブロック
 - **iCal 出力**：管理画面に表示される物件ごとのURLを Airbnb の「カレンダーをインポート」に登録 → 自社予約・オーナーブロックが Airbnb 側でブロック
 - 同期に失敗した日は「直近の同期価格」、無い場合は「既定単価（平日／週末・祝前日）」で販売を継続し、オーナーへ通知します
 
-> ⚠️ Airbnb の公式APIは認定パートナー限定です。`airbnb_mirror` は公開Webの内部APIを利用するため、仕様変更で動かなくなる可能性や規約上のリスクがあります。運用前にご判断のうえ、安定運用には Beds24（Phase 2）への移行を推奨します。
+> ⚠️ Airbnb の公式APIは認定パートナー限定です。`airbnb_mirror` は公開Webの内部APIを利用するため、仕様変更で動かなくなる可能性や規約上のリスクがあります。運用前にご判断のうえ、安定運用には Beds24（Phase 2）での連携を推奨します。
 
 ### 7. 定期同期（Cron）
 - `CRON_SECRET` を設定すると `vercel.json` の Cron（毎日 06:00 JST）が `/api/cron/sync-channels` を実行します
@@ -159,8 +164,9 @@ npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に
 curl -H "Authorization: Bearer $CRON_SECRET" "https://<ドメイン>/api/cron/sync-channels?stale=1"
 ```
 
-`?stale=1` は前回同期から一定時間（iCal 15分／価格 6時間）経過した物件だけを同期します。
-また、トップページ・予約画面の表示時にも、前回から時間がたっていればバックグラウンドで同期されます。
+`?stale=1` は前回同期から一定時間（iCal 15分／価格 6時間／Beds24 10分）経過した物件だけを同期します。
+また、カレンダーが表示されたときにも、前回から時間がたっていればバックグラウンドで同期されます。
+Beds24 の予約や料金の変更は、変更通知（Webhook）で数秒のうちに反映されます。
 
 ---
 
@@ -207,10 +213,12 @@ src/
     pricing.ts           料金計算・予約可否判定（純粋関数）
     booking/             仮押さえ・確定・キャンセル・メンテナンス
     channel-sync/        同期アダプタ（airbnb_mirror / beds24 / manual / mock）
+    beds24/              Beds24 との通信・値の変換・接続・照合
     ical.ts / csv.ts / accounting.ts / cancellation.ts / receipt.ts ...
   fonts/                 サイトで使う文字だけを収めた軽量フォント（npm run fonts:build で作成）
   proxy.ts               言語ルーティング（next-intl）
 messages/                翻訳（ja.json / en.json）
+docs/beds24.md           Beds24 連携の仕様書と設定の手順
 drizzle/                 マイグレーション
 tests/                   単体テスト（vitest）
 public/

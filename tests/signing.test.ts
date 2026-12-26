@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { issueToken, readToken, sign, verifySignature } from "@/lib/signing";
+import { issueToken, openSecret, readToken, sealSecret, sign, verifySignature } from "@/lib/signing";
 
 describe("signing", () => {
   it("verifies its own signatures and rejects tampering", () => {
@@ -18,5 +18,18 @@ describe("signing", () => {
     vi.setSystemTime(Date.now() + 61_000);
     expect(readToken(token)).toBeNull();
     vi.useRealTimers();
+  });
+  it("seals secrets for storage", () => {
+    const sealed = sealSecret("refresh-token", "beds24");
+    expect(sealed).not.toContain("refresh-token");
+    expect(sealSecret("refresh-token", "beds24")).not.toBe(sealed);
+    expect(openSecret(sealed, "beds24")).toBe("refresh-token");
+    // 用途が違う・改ざんされた・空の値は開けない
+    expect(openSecret(sealed, "other")).toBeNull();
+    const parts = sealed.split(".");
+    parts[3] = `${parts[3][0] === "A" ? "B" : "A"}${parts[3].slice(1)}`;
+    expect(openSecret(parts.join("."), "beds24")).toBeNull();
+    expect(openSecret(null, "beds24")).toBeNull();
+    expect(openSecret("v1.a.b", "beds24")).toBeNull();
   });
 });

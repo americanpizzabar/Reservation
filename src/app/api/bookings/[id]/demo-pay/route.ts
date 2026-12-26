@@ -1,8 +1,7 @@
-import { after } from "next/server";
 import { z } from "zod";
 import { handleApiError, jsonError, rateLimit, readJson } from "@/lib/api";
-import { runPostConfirmation } from "@/lib/booking/post-confirm";
-import { confirmBookingPayment, getBookingById } from "@/lib/booking/service";
+import { completePayment } from "@/lib/booking/payment";
+import { getBookingById } from "@/lib/booking/service";
 import { isDemoPaymentAllowed } from "@/lib/env";
 import { safeEqual } from "@/lib/ids";
 
@@ -24,15 +23,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/bookings/[i
     if (!booking || !safeEqual(booking.accessToken, input.token) || booking.paymentMethod !== "demo") {
       return jsonError("not_found", "予約が見つかりません", 404);
     }
-    const outcome = await confirmBookingPayment(id, { method: "demo" });
-    if (outcome.status === "confirmed") after(() => runPostConfirmation(id));
-    const state =
-      outcome.status === "confirmed" || outcome.status === "already_confirmed"
-        ? "confirmed"
-        : outcome.status === "conflict"
-          ? "conflict"
-          : "cancelled";
-    return Response.json({ state, bookingCode: outcome.booking.bookingCode });
+    const result = await completePayment(id, { demoPaid: true });
+    if (!result) return jsonError("not_found", "予約が見つかりません", 404);
+    return Response.json({ state: result.state, bookingCode: result.booking.bookingCode });
   } catch (error) {
     return handleApiError(error, "demo-pay");
   }

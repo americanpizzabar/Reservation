@@ -303,6 +303,9 @@
     "minNightsNotice": "Check-in on {date} requires a minimum stay of {count} nights",
     "minStayBlocked": "{count}-night minimum: not enough consecutive nights from this date",
     "minStayLegend": "Minimum stay of 2 or more nights",
+    "maxNightsNotice": "Stays from {date} can be up to {count, plural, one {# night} other {# nights}}",
+    "noCheckIn": "no check-in on this day",
+    "noCheckOut": "no check-out on this day",
     "selected": "{count, plural, one {# night} other {# nights}} selected",
     "selectCheckOut": "Select check-out date",
     "selectCheckIn": "Select check-in date",
@@ -373,7 +376,7 @@
     "processingTitle": "Confirming your payment",
     "processingLead": "Your payment is taking a little longer to confirm. Please refresh this page in a few minutes.",
     "conflictTitle": "We couldn't confirm your reservation",
-    "conflictLead": "Another reservation was made for these dates while you were checking out. Your payment will be refunded in full.",
+    "conflictLead": "Another reservation was made for these dates while you were checking out.",
     "failedTitle": "Payment not completed",
     "failedLead": "Your payment was not completed. Please try again.",
     "portalNote": "This page's URL is your private reservation link. Please don't share it.",
@@ -385,7 +388,13 @@
     "guestsTitle": "Guests",
     "progress": "Booking steps",
     "agreeFirst": "Please agree to the terms before you continue.",
-    "chooseDatesHint": "Choose your check-in and check-out dates on the calendar."
+    "chooseDatesHint": "Choose your check-in and check-out dates on the calendar.",
+    "notCompletedLead": "We couldn't register your reservation in our booking system. Please try again, or contact us if it keeps happening.",
+    "refundedInFull": "Your payment will be refunded in full.",
+    "notCharged": "Your card has not been charged. A pending amount may still show for a few days until your bank releases it.",
+    "registeringTitle": "Confirming your reservation",
+    "registeringLead": "This is taking a little longer than usual. This page updates by itself, usually within 30 minutes. If we can't confirm your reservation, your card won't be charged.",
+    "registeringEmail": "You can close this page. We'll also send the result to {email}."
   },
   "errors": {
     "invalid_dates": "Please select valid dates",
@@ -409,6 +418,9 @@
     "internal": "Something went wrong. Please try again later",
     "checkout_failed": "We could not prepare the payment. Please try again shortly",
     "invalid_json": "The request was malformed",
+    "max_nights": "Stays from this date can be up to {maxNights, plural, one {# night} other {# nights}}",
+    "no_check_in": "Check-in isn't available on this date. Please choose another day",
+    "no_check_out": "Check-out isn't available on this date. Please choose another day",
     "email_invalid": "Enter an email address such as name@example.com",
     "phone_invalid": "Enter a phone number with at least 6 digits"
   },

@@ -159,18 +159,34 @@ export function PropertyForm({ property }: { property: Property }) {
       </Section>
 
       <Section title="チャネル同期">
-        <label>
-          <span className={labelCls}>同期方式</span>
-          <select name="syncProvider" defaultValue={property.syncProvider} className={selectCls}>
-            {Object.entries(PROVIDER_LABEL).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Text name="externalPropertyId" label="外部ID" hint="Airbnb リスティングID / Beds24 roomId" />
-        <Text name="airbnbIcalUrl" label="Airbnb iCal エクスポートURL（取込元）" className="md:col-span-2" hint="Airbnb 管理画面 > カレンダー > カレンダーをエクスポート のURL" />
+        {property.syncProvider === "beds24" ? (
+          <div className="text-sm leading-7 text-mist md:col-span-2">
+            {PROVIDER_LABEL.beds24}：{property.beds24Settings ? `${property.beds24Settings.propertyName} / ${property.beds24Settings.roomName}` : "部屋は未設定"}
+            <a href="/admin/beds24" className="ml-3 text-xs text-amber hover:underline">
+              設定を開く →
+            </a>
+            <input type="hidden" name="syncProvider" value="beds24" />
+            <input type="hidden" name="airbnbIcalUrl" value={property.airbnbIcalUrl ?? ""} />
+          </div>
+        ) : (
+          <>
+            <label>
+              <span className={labelCls}>同期方式</span>
+              <select name="syncProvider" defaultValue={property.syncProvider} className={selectCls}>
+                {Object.entries(PROVIDER_LABEL)
+                  .filter(([k]) => k !== "beds24")
+                  .map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+              <span className="mt-1 block text-[0.7rem] leading-5 text-fog">Beds24 への切り替えは、メニューの「Beds24連携」から行います</span>
+            </label>
+            <Text name="externalPropertyId" label="外部ID" hint="Airbnb リスティングID" />
+            <Text name="airbnbIcalUrl" label="Airbnb iCal エクスポートURL（取込元）" className="md:col-span-2" hint="Airbnb 管理画面 > カレンダー > カレンダーをエクスポート のURL" />
+          </>
+        )}
       </Section>
 
       <div className="sticky bottom-0 -mx-1 flex items-center gap-4 border-t border-line bg-ink-950/95 px-1 py-4 backdrop-blur">

@@ -220,6 +220,10 @@ export type InventoryRowLike = {
   minNights: number | null;
   /** 管理画面で設定した最低泊数（同期値より優先） */
   minNightsOverride?: number | null;
+  /** 以下はチャネル同期（Beds24）で取り込んだ条件 */
+  maxNights?: number | null;
+  noCheckIn?: boolean;
+  noCheckOut?: boolean;
 };
 
 /** チェックイン日に適用される最低泊数：管理画面の設定 ＞ チャネル同期値 ＞ 物件の既定値 */
@@ -253,6 +257,9 @@ export type StayValidationError =
   | { code: "too_far"; maxDays: number }
   | { code: "too_long"; maxNights: number }
   | { code: "min_nights"; minNights: number }
+  | { code: "max_nights"; maxNights: number }
+  | { code: "no_check_in" }
+  | { code: "no_check_out" }
   | { code: "max_guests"; maxGuests: number }
   | { code: "unavailable"; dates: ISODate[] };
 
@@ -267,6 +274,7 @@ export function validateStay(input: {
   maxGuests: number;
   minNightsDefault: number;
   today: ISODate;
+  /** チェックイン日からチェックアウト日まで（チェックアウト不可の日を見るため、当日も含める） */
   rows: Map<ISODate, InventoryRowLike>;
   now: Date;
   ignoreHoldFor?: string;
@@ -279,8 +287,12 @@ export function validateStay(input: {
   if (input.adults < 1 || input.adults + input.children > input.maxGuests) {
     return { code: "max_guests", maxGuests: input.maxGuests };
   }
-  const minNights = effectiveMinNights(input.rows.get(input.checkIn), input.minNightsDefault);
+  const arrival = input.rows.get(input.checkIn);
+  if (arrival?.noCheckIn) return { code: "no_check_in" };
+  const minNights = effectiveMinNights(arrival, input.minNightsDefault);
   if (nights < minNights) return { code: "min_nights", minNights };
+  if (arrival?.maxNights != null && nights > arrival.maxNights) return { code: "max_nights", maxNights: arrival.maxNights };
+  if (input.rows.get(input.checkOut)?.noCheckOut) return { code: "no_check_out" };
   const unavailable = eachNight(input.checkIn, input.checkOut).filter(
     (d) => nightStatus(input.rows.get(d), input.now, input.ignoreHoldFor) !== "available",
   );

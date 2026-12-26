@@ -1,9 +1,7 @@
-import { after } from "next/server";
 import type Stripe from "stripe";
 import { jsonError } from "@/lib/api";
 import { applyExternalRefund } from "@/lib/booking/cancel";
-import { finalizeStripePayment } from "@/lib/booking/payment";
-import { runPostConfirmation } from "@/lib/booking/post-confirm";
+import { settlePayment } from "@/lib/booking/payment";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { env } from "@/lib/env";
 import { getStripe } from "@/lib/stripe";
@@ -11,6 +9,7 @@ import { getStripe } from "@/lib/stripe";
 /**
  * POST /api/webhooks/stripe
  * 署名検証 → 決済成功で予約確定（stripe_payment_intent_id のユニーク制約＋状態遷移の条件付き更新で冪等）
+ * Beds24 連携中は、カードの利用枠を確保した時点（amount_capturable_updated）で Beds24 に登録し、請求まで行う
  */
 export async function POST(request: Request) {
   const stripe = getStripe();
@@ -31,14 +30,16 @@ export async function POST(request: Request) {
 
   try {
     switch (event.type) {
-      case "payment_intent.succeeded": {
+      case "payment_intent.succeeded":
+      case "payment_intent.amount_capturable_updated": {
         const pi = event.data.object;
         const bookingId = pi.metadata?.booking_id;
         if (!bookingId) break;
-        const result = await finalizeStripePayment(bookingId, pi.id);
-        if (result?.newlyConfirmed) after(() => runPostConfirmation(bookingId));
+        const result = await settlePayment(bookingId, pi.id);
+        // まだ決着していない（Beds24 の応答待ちなど）：500 を返して、間隔をあけて再送してもらう
+        if (result?.resumable) return jsonError("in_progress", "reservation is still being registered", 500);
         if (result?.state === "conflict") {
-          console.warn(`[stripe-webhook] ${result.booking.bookingCode}: inventory conflict, refunded`);
+          console.warn(`[stripe-webhook] ${result.booking.bookingCode}: inventory conflict, not charged or refunded`);
         }
         break;
       }

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, lt, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, ne, or } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { bookingGuests, bookings } from "@/db/schema";
 import { releaseExpiredHolds, writeSyncLog } from "@/lib/channel-sync/service";
@@ -7,6 +7,8 @@ import { addDays, todayInTokyo } from "@/lib/dates";
 import { isR2Enabled } from "@/lib/env";
 import { deleteObject } from "@/lib/storage";
 import { getStripe } from "@/lib/stripe";
+import { resumePayment } from "./payment";
+import { CONFLICT_CANCELLATION_REASON, CONFLICT_RELEASED_REASON, NOT_COMPLETED_REASON } from "./service";
 
 /** 法定保管期間（3年）経過後の宿泊者名簿画像を自動削除 */
 export const REGISTRY_RETENTION_DAYS = 365 * 3 + 1;
@@ -24,6 +26,7 @@ export async function runMaintenance() {
       .select({ id: bookings.id, pi: bookings.stripePaymentIntentId })
       .from(bookings)
       .where(and(eq(bookings.status, "expired"), eq(bookings.paymentStatus, "unpaid"), isNotNull(bookings.stripePaymentIntentId)))
+      .orderBy(desc(bookings.createdAt))
       .limit(50);
     for (const b of stale) {
       try {
@@ -31,6 +34,9 @@ export async function runMaintenance() {
         if (["requires_payment_method", "requires_confirmation", "requires_action"].includes(pi.status)) {
           await stripe.paymentIntents.cancel(b.pi!);
           cancelledIntents++;
+        } else if (pi.status === "requires_capture" || pi.status === "succeeded") {
+          // 支払いの通知が届かず止まっていた予約：空いていれば確定し、だめなら請求の取消・返金をする
+          await resumePayment(b.id);
         }
       } catch {
         /* noop */
@@ -49,7 +55,15 @@ export async function runMaintenance() {
     const abandoned = await db
       .select({ id: bookings.id })
       .from(bookings)
-      .where(and(eq(bookings.status, "expired"), lt(bookings.createdAt, new Date(Date.now() - 86_400_000))));
+      .where(
+        and(
+          or(
+            eq(bookings.status, "expired"),
+            inArray(bookings.cancellationReason, [CONFLICT_CANCELLATION_REASON, CONFLICT_RELEASED_REASON, NOT_COMPLETED_REASON]),
+          ),
+          lt(bookings.createdAt, new Date(Date.now() - 86_400_000)),
+        ),
+      );
     const ids = [...expiredBookings, ...abandoned].map((b) => b.id);
     if (ids.length) {
       const guests = await db

@@ -70,8 +70,9 @@ export function mockAirbnbBookedNights(externalId: string, from: ISODate, to: IS
 
 export class MockChannelAdapter implements ChannelSyncAdapter {
   readonly provider = "mock" as const;
+  readonly registersBeforeConfirm = false;
 
-  configurationIssue(): string | null {
+  async configurationIssue() {
     return null;
   }
 
@@ -112,7 +113,7 @@ export class MockChannelAdapter implements ChannelSyncAdapter {
   }
 
   async pushBooking() {
-    return { externalBookingId: null, skipped: true, message: "デモ：iCalエクスポート経由で同期" };
+    return { status: "skipped" as const, message: "デモ：iCalエクスポート経由で同期" };
   }
 
   async cancelBooking() {

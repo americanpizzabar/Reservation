@@ -7,9 +7,11 @@ import { getDb } from "@/db/client";
 import { dailyInventoryRates, properties } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/admin/action-result";
 import { requireAdmin } from "@/lib/auth";
+import { setBeds24Blackout } from "@/lib/beds24/sync";
 import { ensureInventoryRows } from "@/lib/booking/service";
 import { writeSyncLog } from "@/lib/channel-sync/service";
-import { diffDays, eachDay, isISODate } from "@/lib/dates";
+import { ChannelSyncError } from "@/lib/channel-sync/types";
+import { diffDays, eachDay, isISODate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { refreshPublicPages } from "@/lib/public-pages";
 
@@ -74,22 +76,40 @@ export async function updateCalendarAction(_prev: ActionResult, formData: FormDa
   }
 
   const db = await getDb();
-  const [property] = await db.select({ id: properties.id, name: properties.name }).from(properties).where(eq(properties.id, propertyId)).limit(1);
+  const [property] = await db.select().from(properties).where(eq(properties.id, propertyId)).limit(1);
   if (!property) return fail("物件が見つかりません");
   const days = eachDay(from, to);
+  const viaBeds24 = property.syncProvider === "beds24" && (op === "block" || op === "unblock");
+  if (viaBeds24) {
+    // 休止日は Beds24 に設定する（Airbnb などにも反映される）。失敗したら、サイト側も変えない
+    const upcoming = days.filter((d) => d >= todayInTokyo());
+    if (upcoming.length === 0) return fail("今日以降の日付を選んでください");
+    try {
+      await setBeds24Blackout(property, upcoming, op === "block");
+    } catch (error) {
+      if (error instanceof ChannelSyncError) return fail(`Beds24 に反映できなかったため、変更していません：${error.message}`);
+      throw error;
+    }
+    // 連携前にサイトだけで設定したブロックも、解除のときに外す
+    patch = { ownerBlocked: false };
+    detail = "Beds24 に反映";
+  }
   await ensureInventoryRows(propertyId, days);
   await db
     .update(dailyInventoryRates)
     .set({ ...patch, updatedAt: new Date() })
     .where(and(eq(dailyInventoryRates.propertyId, propertyId), gte(dailyInventoryRates.date, from), lte(dailyInventoryRates.date, to)));
+  const label = viaBeds24 ? (op === "block" ? "休止日の設定" : "休止日の解除") : OP_LABEL[op];
   await writeSyncLog({
     propertyId,
     provider: "admin",
     syncType: "audit",
     status: "success",
-    message: `${OP_LABEL[op]}: ${property.name} ${from}〜${to}${detail ? ` ${detail}` : ""}（${session.user.email}）`,
+    message: `${label}: ${property.name} ${from}〜${to}${detail ? ` ${detail}` : ""}（${session.user.email}）`,
   });
   refreshPublicPages();
   refresh();
-  return ok(`${from} 〜 ${to}（${days.length}日）に「${OP_LABEL[op]}${detail ? ` ${detail}` : ""}」を適用しました`);
+  const period = `${from === to ? from : `${from} 〜 ${to}`}（${days.length}日）`;
+  if (viaBeds24) return ok(op === "block" ? `${period}を休止日にし、Beds24 に反映しました` : `${period}の休止を解除し、Beds24 に反映しました`);
+  return ok(`${period}に「${label}${detail ? ` ${detail}` : ""}」を適用しました`);
 }

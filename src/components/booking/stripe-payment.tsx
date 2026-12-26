@@ -77,7 +77,8 @@ function PaymentForm({ amountLabel, returnUrl, onSucceeded }: Props) {
       setSubmitting(false);
       return;
     }
-    if (paymentIntent && (paymentIntent.status === "succeeded" || paymentIntent.status === "processing")) {
+    // requires_capture = カードの利用枠を確保した状態（Beds24 への登録を済ませてから、サーバー側で請求する）
+    if (paymentIntent && ["succeeded", "processing", "requires_capture"].includes(paymentIntent.status)) {
       await onSucceeded(paymentIntent.id);
       return;
     }

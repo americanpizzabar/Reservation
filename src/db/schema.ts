@@ -4,6 +4,7 @@
  */
 import { relations } from "drizzle-orm";
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Beds24Account, Beds24Settings, Beds24Status } from "@/lib/beds24/types";
 import type { CancellationPolicy } from "@/lib/cancellation";
 import type { PriceBreakdown } from "@/lib/pricing";
 
@@ -40,6 +41,15 @@ export type AddonPricingType = (typeof ADDON_PRICING_TYPES)[number];
 
 export const RATE_SOURCES = ["airbnb", "beds24", "mock", "live", "feed"] as const;
 export type RateSource = (typeof RATE_SOURCES)[number];
+
+/**
+ * 自社予約をチャネル（Beds24 など）へ登録した状態
+ *   pending=未登録 / pushed=登録済み / skipped=登録先なし / failed=登録に失敗
+ *   cancel_pending=キャンセル済みだがチャネル側の取消が未完了（自動で再試行）/ cancelled=チャネル側も取消済み
+ *   settled=食い違いや未登録をオーナーが確認済み（以後は照合・お知らせの対象にしない）
+ */
+export const CHANNEL_PUSH_STATUSES = ["pending", "pushed", "skipped", "failed", "cancel_pending", "cancelled", "settled"] as const;
+export type ChannelPushStatus = (typeof CHANNEL_PUSH_STATUSES)[number];
 
 /* -------------------------------------------------------------------------- */
 /* 1. properties（物件マスタ）                                                  */
@@ -118,6 +128,12 @@ export const properties = sqliteTable("properties", {
   icalExportToken: text("ical_export_token").notNull(),
   lastRatesSyncAt: integer("last_rates_sync_at", { mode: "timestamp_ms" }),
   lastIcalSyncAt: integer("last_ical_sync_at", { mode: "timestamp_ms" }),
+  /** Beds24 連携の設定（部屋・使う料金・最低泊数を反映するか など。管理画面「Beds24連携」で設定） */
+  beds24Settings: text("beds24_settings", { mode: "json" }).$type<Beds24Settings>(),
+  /** Beds24 から最後に取り込んだ内容の要約（管理画面の状況表示用） */
+  beds24Status: text("beds24_status", { mode: "json" }).$type<Beds24Status>(),
+  /** Beds24 から変更通知を受けた時刻（続けて届いた通知を1回の同期にまとめるための目印。同期を始めると空に戻す） */
+  channelSyncRequestedAt: integer("channel_sync_requested_at", { mode: "timestamp_ms" }),
 
   isPublished: integer("is_published", { mode: "boolean" }).notNull().default(false),
   isSample: integer("is_sample", { mode: "boolean" }).notNull().default(false),
@@ -152,6 +168,7 @@ export const propertyMedia = sqliteTable(
 /* -------------------------------------------------------------------------- */
 /* 3. daily_inventory_rates（日別在庫・料金キャッシュ）                          */
 /*    is_available = チャネル（Airbnb/SC）側カレンダーの空き状況                  */
+/*    channel_blackout = Beds24 側で休止にしている日（is_available も false）      */
 /*    ical_blocked = iCal取込による予約済み                                     */
 /*    owner_blocked = オーナー利用ブロック、booking_id = 自社予約の本ロック          */
 /*    hold_* = 決済画面遷移時の仮ロック（10分）                                   */
@@ -170,6 +187,12 @@ export const dailyInventoryRates = sqliteTable(
     minNights: integer("min_nights"),
     /** 管理画面で設定した最低泊数（同期値より優先。同期では上書きされない） */
     minNightsOverride: integer("min_nights_override"),
+    /** この日にチェックインする場合の最長泊数（チャネル同期。null = 制限なし） */
+    maxNights: integer("max_nights"),
+    /** チェックイン・チェックアウトできない日（チャネル同期） */
+    noCheckIn: integer("no_check_in", { mode: "boolean" }).notNull().default(false),
+    noCheckOut: integer("no_check_out", { mode: "boolean" }).notNull().default(false),
+    channelBlackout: integer("channel_blackout", { mode: "boolean" }).notNull().default(false),
     syncedPrice: integer("synced_price"),
     overridePrice: integer("override_price"),
     source: text("source", { enum: RATE_SOURCES }),
@@ -261,9 +284,13 @@ export const bookings = sqliteTable(
     cancellationReason: text("cancellation_reason"),
     holdExpiresAt: integer("hold_expires_at", { mode: "timestamp_ms" }),
     externalBookingId: text("external_booking_id"),
-    channelPushStatus: text("channel_push_status", { enum: ["pending", "pushed", "skipped", "failed"] })
-      .notNull()
-      .default("pending"),
+    channelPushStatus: text("channel_push_status", { enum: CHANNEL_PUSH_STATUSES }).notNull().default("pending"),
+    /** チャネルへの登録を最初に試みた時刻（応答が途切れて結果が分からないとき、二重登録を防ぐために照会する目印） */
+    channelPushAttemptedAt: integer("channel_push_attempted_at", { mode: "timestamp_ms" }),
+    /** チャネル側の予約との食い違い（取消・日程変更など。null = 問題なし） */
+    channelIssue: text("channel_issue"),
+    /** 予約確定の処理権（同じ予約の確定処理が同時に走らないようにする） */
+    finalizeLeaseUntil: integer("finalize_lease_until", { mode: "timestamp_ms" }),
     locale: text("locale", { enum: ["ja", "en"] }).notNull().default("ja"),
     guestName: text("guest_name").notNull(),
     guestEmail: text("guest_email").notNull(),
@@ -304,6 +331,26 @@ export const bookingGuests = sqliteTable(
   },
   (t) => [index("booking_guests_booking_idx").on(t.bookingId)],
 );
+
+/* -------------------------------------------------------------------------- */
+/* channel_connections（外部サービスの接続情報。現在は Beds24 のみ）              */
+/*    トークンは暗号化して保存する（鍵は BETTER_AUTH_SECRET から作る）             */
+/* -------------------------------------------------------------------------- */
+export const channelConnections = sqliteTable("channel_connections", {
+  id: text("id", { enum: ["beds24"] }).primaryKey(),
+  refreshTokenEnc: text("refresh_token_enc"),
+  accessTokenEnc: text("access_token_enc"),
+  accessTokenExpiresAt: integer("access_token_expires_at", { mode: "timestamp_ms" }),
+  /** 接続先アカウント（ownerId・許可されている操作） */
+  account: text("account", { mode: "json" }).$type<Beds24Account>(),
+  connectedAt: integer("connected_at", { mode: "timestamp_ms" }),
+  /** 認証に失敗した理由（null = 正常） */
+  lastError: text("last_error"),
+  /** 変更通知（Webhook）を最後に受け取った時刻 */
+  lastWebhookAt: integer("last_webhook_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 /* -------------------------------------------------------------------------- */
 /* 7. sync_logs（同期ログ）                                                     */
@@ -443,5 +490,6 @@ export type DailyInventoryRate = typeof dailyInventoryRates.$inferSelect;
 export type Addon = typeof addons.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type BookingGuest = typeof bookingGuests.$inferSelect;
+export type ChannelConnection = typeof channelConnections.$inferSelect;
 export type SyncLog = typeof syncLogs.$inferSelect;
 export type Inquiry = typeof inquiries.$inferSelect;

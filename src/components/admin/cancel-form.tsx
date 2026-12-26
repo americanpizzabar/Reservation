@@ -15,6 +15,7 @@ export function CancelBookingForm({
   refundPercent,
   paid,
   confirmed,
+  registering,
 }: {
   bookingId: string;
   bookingCode: string;
@@ -24,6 +25,8 @@ export function CancelBookingForm({
   refundPercent: number;
   paid: boolean;
   confirmed: boolean;
+  /** 支払いの入力が済み、Beds24 への登録を待っている */
+  registering: boolean;
 }) {
   const [amount, setAmount] = useState(paid ? suggested : 0);
   return (
@@ -35,7 +38,9 @@ export function CancelBookingForm({
           <span className="text-paper">{formatJPY(suggested)}</span>（清掃費・宿泊税等の返金規定を含む／返金可能上限 {formatJPY(maxRefundable)}）
         </p>
       ) : (
-        <p className="text-xs leading-6 text-mist">未決済の予約です。キャンセルすると日程の仮ロックを解放します。</p>
+        <p className="text-xs leading-6 text-mist">
+          {registering ? "まだ請求していません。キャンセルすると、カードの利用枠を取り消し、請求せずに終えます。" : "未決済の予約です。キャンセルすると日程の仮ロックを解放します。"}
+        </p>
       )}
       <label className="block">
         <span className={labelCls}>返金額（円）</span>

@@ -1,138 +1,167 @@
 import "server-only";
-import { addDays, eachDay, type ISODate } from "@/lib/dates";
-import { env } from "@/lib/env";
+import type { Property } from "@/db/schema";
 import {
-  ChannelSyncError,
-  fetchWithTimeout,
-  type ChannelBookingPayload,
-  type ChannelDailyRate,
-  type ChannelQuoteResult,
-  type ChannelRatesResult,
-  type ChannelSyncAdapter,
+  Beds24Error,
+  fetchAvailability,
+  fetchBookingsArriving,
+  fetchBookingsById,
+  fetchCalendar,
+  fetchRooms,
+  getConnection,
+  refreshTokenOf,
+  writeBooking,
+} from "@/lib/beds24/client";
+import { isOurBooking, messagesOf, toBeds24Booking, toDailyRates, writtenId } from "@/lib/beds24/mapping";
+import type { Beds24Room, Beds24WriteResult } from "@/lib/beds24/types";
+import { addDays, eachNight, type ISODate } from "@/lib/dates";
+import { isDemoMode } from "@/lib/env";
+import { MAX_STAY_NIGHTS } from "@/lib/pricing";
+import type {
+  ChannelBookingKey,
+  ChannelBookingPayload,
+  ChannelCancelResult,
+  ChannelPushResult,
+  ChannelQuoteResult,
+  ChannelRatesResult,
+  ChannelSyncAdapter,
 } from "./types";
 
+/** 部屋の情報（泊数の数え方・清掃費など）を読み直す間隔 */
+const ROOM_MAX_AGE_MS = 24 * 3600_000;
+
 /**
- * Phase 2: サイトコントローラー（Beds24 API v2）アダプター
- * external_property_id には Beds24 の roomId を設定します。
- * 認証: BEDS24_REFRESH_TOKEN（長期トークン）から 24h のアクセストークンを取得して利用。
- * ※ 本番切替前に Beds24 の最新APIドキュメントでレスポンス形式を確認してください。
+ * Phase 2: サイトコントローラー（Beds24 API V2）アダプター
+ *  - external_property_id は Beds24 の roomId。接続・部屋・料金の設定は管理画面「Beds24連携」で行う
+ *  - 予約は「満室なら保存しない」指定で Beds24 に登録し、登録できた予約だけを確定する（docs/beds24.md）
  */
-let tokenCache: { token: string; expiresAt: number } | null = null;
-
-async function accessToken(): Promise<string> {
-  if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) return tokenCache.token;
-  const { refreshToken, apiBase } = env.beds24;
-  if (!refreshToken) throw new ChannelSyncError("BEDS24_REFRESH_TOKEN が未設定です", "beds24", false);
-  const res = await fetchWithTimeout(`${apiBase}/authentication/token`, {
-    headers: { refreshToken, Accept: "application/json" },
-    timeoutMs: 10_000,
-  });
-  if (!res.ok) throw new ChannelSyncError(`Beds24 認証に失敗しました (HTTP ${res.status})`, "beds24");
-  const json = (await res.json()) as { token?: string; expiresIn?: number };
-  if (!json.token) throw new ChannelSyncError("Beds24 認証レスポンスにトークンがありません", "beds24");
-  tokenCache = { token: json.token, expiresAt: Date.now() + (json.expiresIn ?? 3600) * 1000 };
-  return json.token;
-}
-
-async function beds24<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await accessToken();
-  const res = await fetchWithTimeout(`${env.beds24.apiBase}${path}`, {
-    ...init,
-    headers: { token, Accept: "application/json", "Content-Type": "application/json", ...(init.headers ?? {}) },
-    timeoutMs: 20_000,
-  });
-  if (!res.ok) throw new ChannelSyncError(`Beds24 API エラー ${path} (HTTP ${res.status})`, "beds24");
-  return (await res.json()) as T;
-}
-
-type CalendarRange = { from?: string; to?: string; numAvail?: number; minStay?: number; price1?: number };
-
 export class Beds24Adapter implements ChannelSyncAdapter {
   readonly provider = "beds24" as const;
+  readonly registersBeforeConfirm = true;
 
-  configurationIssue(externalPropertyId: string | null): string | null {
-    if (!env.beds24.refreshToken) return "BEDS24_REFRESH_TOKEN が未設定です";
-    if (!externalPropertyId) return "Beds24 の roomId（external_property_id）が未設定です";
-    return null;
+  constructor(private readonly property: Pick<Property, "beds24Settings" | "beds24Status">) {}
+
+  async configurationIssue(roomId: string | null) {
+    if (isDemoMode()) return "デモモードでは Beds24 に接続しません";
+    if (!roomId || !this.property.beds24Settings) return "Beds24 の部屋が選ばれていません（「Beds24連携」で設定してください）";
+    const { token, unreadable } = refreshTokenOf(await getConnection());
+    if (unreadable) return "保存した接続情報を読み取れません（「Beds24連携」で接続し直してください）";
+    return token ? null : "Beds24 に接続されていません（「Beds24連携」で接続してください）";
   }
 
-  async fetchDailyRatesAndAvailability(roomId: string, fromDate: ISODate, toDate: ISODate): Promise<ChannelRatesResult> {
-    const q = new URLSearchParams({
-      roomId,
-      startDate: fromDate,
-      endDate: toDate,
-      includeNumAvail: "true",
-      includeMinStay: "true",
-      includePrices: "true",
-    });
-    const json = await beds24<{ data?: { calendar?: CalendarRange[] }[] }>(`/inventory/rooms/calendar?${q}`);
-    const days = new Map<ISODate, ChannelDailyRate>();
-    for (const range of json.data?.[0]?.calendar ?? []) {
-      if (!range.from) continue;
-      for (const date of eachDay(range.from, range.to ?? range.from)) {
-        if (date < fromDate || date > toDate) continue;
-        days.set(date, {
-          date,
-          price: typeof range.price1 === "number" ? Math.round(range.price1) : null,
-          available: typeof range.numAvail === "number" ? range.numAvail > 0 : null,
-          minNights: typeof range.minStay === "number" ? range.minStay : null,
-        });
-      }
+  async fetchDailyRatesAndAvailability(roomId: string, from: ISODate, to: ISODate): Promise<ChannelRatesResult> {
+    const settings = this.settings();
+    const [room, ranges, availability] = await Promise.all([
+      this.room(roomId),
+      fetchCalendar(roomId, from, to),
+      fetchAvailability(roomId, from, to),
+    ]);
+    const { days, summary } = toDailyRates({ ranges, availability, from, to, settings, room: room.info });
+    const warnings: string[] = [];
+    if (settings.priceColumn > 0 && summary.priced === 0) {
+      warnings.push(`Beds24 の「料金${settings.priceColumn}」に金額が1日も入っていないため、すべての日を受付停止にしています`);
     }
-    return { currency: "JPY", cleaningFee: null, days: [...days.values()], warnings: [] };
-  }
-
-  async verifyRealTimeQuote(roomId: string, checkIn: ISODate, checkOut: ISODate, guests: number): Promise<ChannelQuoteResult> {
-    const q = new URLSearchParams({ roomId, arrival: checkIn, departure: checkOut, numAdults: String(Math.max(1, guests)) });
-    const json = await beds24<{ data?: { offers?: { price?: number; unitsAvailable?: number }[] }[] }>(
-      `/inventory/rooms/offers?${q}`,
-    );
-    const offer = json.data?.[0]?.offers?.[0];
     return {
-      verified: true,
-      available: Boolean(offer && (offer.unitsAvailable ?? 1) > 0),
-      accommodationTotal: typeof offer?.price === "number" ? Math.round(offer.price) : null,
-      cleaningFee: null,
-      minNights: null,
+      currency: room.info?.currency ?? "JPY",
+      cleaningFee: settings.useCleaningFee ? (room.info?.cleaningFee ?? null) : null,
+      days,
+      warnings,
+      authoritative: true,
+      beds24Status: { ...summary, syncedAt: new Date().toISOString(), room: room.info, roomCheckedAt: room.checkedAt },
     };
   }
 
-  async pushBooking(b: ChannelBookingPayload) {
-    const [lastName, ...rest] = b.guestName.trim().split(/\s+/);
-    const json = await beds24<{ success?: boolean; new?: { id?: number }; errors?: unknown }[]>(`/bookings`, {
-      method: "POST",
-      body: JSON.stringify([
-        {
-          roomId: Number(b.externalPropertyId),
-          status: "confirmed",
-          arrival: b.checkIn,
-          departure: b.checkOut,
-          numAdult: b.adults,
-          numChild: b.children,
-          firstName: rest.join(" ") || lastName,
-          lastName,
-          email: b.guestEmail,
-          phone: b.guestPhone ?? undefined,
-          price: b.grandTotal,
-          referer: "Direct (LUMINA FUJI)",
-          apiReference: b.bookingCode,
-        },
-      ]),
-    });
-    const id = json?.[0]?.new?.id;
-    if (!json?.[0]?.success || !id) throw new ChannelSyncError("Beds24 への予約登録に失敗しました", "beds24");
-    return { externalBookingId: String(id) };
+  async verifyRealTimeQuote(roomId: string, checkIn: ISODate, checkOut: ISODate): Promise<ChannelQuoteResult> {
+    // 泊数の条件は先の日付も見て決まるため、最長の滞在日数ぶん先まで取得する
+    const result = await this.fetchDailyRatesAndAvailability(roomId, checkIn, addDays(checkOut, MAX_STAY_NIGHTS));
+    const days = result.days.filter((d) => d.date <= checkOut);
+    const nights = days.filter((d) => d.date < checkOut);
+    const prices = nights.map((d) => d.price);
+    return {
+      verified: true,
+      available: nights.length === eachNight(checkIn, checkOut).length && nights.every((d) => d.available),
+      accommodationTotal: prices.every((p) => p != null) ? prices.reduce<number>((sum, p) => sum + p!, 0) : null,
+      cleaningFee: result.cleaningFee,
+      minNights: nights[0]?.minNights ?? null,
+      days,
+    };
   }
 
-  async cancelBooking(externalBookingId: string) {
-    const json = await beds24<{ success?: boolean }[]>(`/bookings`, {
-      method: "POST",
-      body: JSON.stringify([{ id: Number(externalBookingId), status: "cancelled" }]),
-    });
-    return { ok: Boolean(json?.[0]?.success) };
+  /**
+   * 予約の登録。応答が途切れて結果が分からないときは、登録し直す前に必ず照会する。
+   * 照会もできなければ例外を投げ、呼び出し側（予約の確定処理）があとで再開する。
+   */
+  async pushBooking(b: ChannelBookingPayload): Promise<ChannelPushResult> {
+    if (b.attemptedBefore) {
+      const existing = await this.findBooking(b);
+      if (existing) return { status: "registered", externalBookingId: existing };
+    }
+    let result: Beds24WriteResult;
+    try {
+      result = await writeBooking(toBeds24Booking(b));
+    } catch (error) {
+      if (error instanceof Beds24Error && error.kind === "unknown") {
+        const existing = await this.findBooking(b).catch(() => null);
+        if (existing) return { status: "registered", externalBookingId: existing };
+      }
+      if (error instanceof Beds24Error && error.kind === "rejected") return this.explainRefusal(b, error.message);
+      throw error;
+    }
+    // success が false でも、予約自体は作られていることがある（IDの有無で判断する）
+    const id = writtenId(result);
+    if (id) {
+      return { status: "registered", externalBookingId: id, message: messagesOf([...(result.errors ?? []), ...(result.warnings ?? [])]) || undefined };
+    }
+    return this.explainRefusal(b, messagesOf(result.errors) || "理由の記載なし");
   }
-}
 
-export function beds24DateRange(from: ISODate, days: number) {
-  return { from, to: addDays(from, days) };
+  async findBooking(b: ChannelBookingKey): Promise<string | null> {
+    const found = (await fetchBookingsArriving(b.externalPropertyId, b.checkIn)).find((x) => isOurBooking(x, b));
+    return found ? String(found.id) : null;
+  }
+
+  async cancelBooking(externalBookingId: string): Promise<ChannelCancelResult> {
+    let message = "";
+    try {
+      const result = await writeBooking({ id: Number(externalBookingId), status: "cancelled" });
+      if (result.success !== false) return { ok: true };
+      message = messagesOf(result.errors);
+    } catch (error) {
+      if (!(error instanceof Beds24Error && error.kind === "rejected")) throw error;
+      message = error.message;
+    }
+    // 断られた場合でも、すでに取り消し・削除されていれば完了とみなす
+    const [remote] = await fetchBookingsById([externalBookingId]);
+    if (!remote || remote.status === "cancelled") return { ok: true, message: "Beds24 側で取り消し済み" };
+    return { ok: false, message: message || "理由の記載なし" };
+  }
+
+  private settings() {
+    const settings = this.property.beds24Settings;
+    if (!settings) throw new Beds24Error("Beds24 の部屋が選ばれていません", "config");
+    return settings;
+  }
+
+  /** 部屋の情報。1日1回だけ読み直し、読み直せなければ前回の情報を使う */
+  private async room(roomId: string): Promise<{ info: Beds24Room | null; checkedAt: string | null }> {
+    const status = this.property.beds24Status;
+    const known = status?.room && String(status.room.roomId) === roomId ? status.room : null;
+    if (known && status?.roomCheckedAt && Date.now() - Date.parse(status.roomCheckedAt) < ROOM_MAX_AGE_MS) {
+      return { info: known, checkedAt: status.roomCheckedAt };
+    }
+    try {
+      const [room] = await fetchRooms({ roomId });
+      if (room) return { info: room, checkedAt: new Date().toISOString() };
+    } catch (error) {
+      if (!known) throw error;
+    }
+    return { info: known, checkedAt: known ? (status?.roomCheckedAt ?? null) : null };
+  }
+
+  /** 登録を断られた理由の切り分け：登録済み → 満室 → それ以外 の順に確かめる */
+  private async explainRefusal(b: ChannelBookingPayload, message: string): Promise<ChannelPushResult> {
+    const existing = await this.findBooking(b);
+    if (existing) return { status: "registered", externalBookingId: existing };
+    const quote = await this.verifyRealTimeQuote(b.externalPropertyId, b.checkIn, b.checkOut);
+    return { status: quote.available ? "rejected" : "unavailable", message };
+  }
 }

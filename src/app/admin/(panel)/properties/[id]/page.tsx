@@ -122,7 +122,9 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
         <div className="space-y-6">
           <Panel title="iCal エクスポート（Airbnb へ登録）">
             <p className="text-xs leading-6 text-mist">
-              Airbnb の「カレンダーをインポート」にこのURLを登録すると、自社サイトの予約とオーナーブロックが Airbnb 側でブロックされます。
+              {property.syncProvider === "beds24"
+                ? "Beds24 と連携中は使いません。予約と休止日は Beds24 を通して Airbnb などに伝わります。Airbnb にこのURLを登録している場合は外してください。"
+                : "Airbnb の「カレンダーをインポート」にこのURLを登録すると、自社サイトの予約とオーナーブロックが Airbnb 側でブロックされます。"}
             </p>
             <div className="mt-3 break-all border border-line bg-ink-850 p-3 font-mono text-[0.7rem] text-paper">{icalUrl}</div>
             <div className="mt-3 flex items-center gap-4">

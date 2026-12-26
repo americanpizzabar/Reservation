@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Booking, Property } from "@/db/schema";
 import { BookingConfirmationEmail } from "@/emails/booking-confirmation";
 import { CancellationEmail } from "@/emails/cancellation";
+import { NotCompletedEmail } from "@/emails/not-completed";
 
 const JAPANESE = /[ぁ-んァ-ヶ一-龠〜]/;
 const property = {
@@ -59,5 +60,27 @@ describe("cancellation email", () => {
     expect(some).toContain("5 to 10 business days");
     const none = text(await render(createElement(CancellationEmail, { booking: booking("en"), property, refundAmount: 0 })));
     expect(none).not.toContain("5 to 10 business days");
+  });
+});
+
+describe("reservation not completed email", () => {
+  const url = "https://example.com/book/lumina-fuji";
+  const html = async (locale: "en" | "ja", over: Partial<Booking>, reason: "conflict" | "not_completed") =>
+    text(await render(createElement(NotCompletedEmail, { booking: { ...booking(locale), ...over }, property, reason, bookingUrl: url })));
+
+  it("says the card was not charged when the authorisation was released", async () => {
+    const en = await html("en", { paymentStatus: "unpaid", refundAmount: 0 }, "conflict");
+    expect(en).not.toMatch(JAPANESE);
+    expect(en).toContain("Your card has not been charged");
+    expect(en).toContain("Choose other dates");
+    const ja = await html("ja", { paymentStatus: "unpaid", refundAmount: 0 }, "not_completed");
+    expect(ja).toContain("カードへのご請求はありません");
+    expect(ja).toContain("もう一度予約する");
+  });
+  it("shows the refund when the payment had already gone through", async () => {
+    const en = await html("en", { paymentStatus: "refunded", refundAmount: 68_095 }, "conflict");
+    expect(en).toContain("¥68,095");
+    expect(en).toContain("refunded in full");
+    expect(en).not.toContain("has not been charged");
   });
 });

@@ -6,6 +6,7 @@ import { describePolicy, normalizePolicy } from "@/lib/cancellation";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
 import { env, isDemoMode, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } from "@/lib/env";
 import { photoUrl } from "@/content/photos";
+import { BOOKING_WINDOW_DAYS } from "@/lib/pricing";
 import { getActiveAddons, getMedia, getPropertyBySlug, heroMedia, localized } from "@/lib/properties";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,9 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
   const checkIn = typeof sp.checkIn === "string" && isISODate(sp.checkIn) && sp.checkIn >= today ? sp.checkIn : null;
   const checkOut =
     checkIn && typeof sp.checkOut === "string" && isISODate(sp.checkOut) && diffDays(checkIn, sp.checkOut) > 0 ? sp.checkOut : null;
+  // 予約が重なって選び直すとき（日程は選ばず、希望していた月を開く）
+  const month = `${typeof sp.month === "string" ? sp.month : ""}-01`;
+  const initialMonth = isISODate(month) && diffDays(today, month) <= BOOKING_WINDOW_DAYS ? month : null;
   const adults = num(sp.adults, 2, 1, property.maxGuests);
   const children = num(sp.children, 0, 0, Math.max(0, property.maxGuests - adults));
   const purpose = sp.purpose === "studio" || sp.purpose === "showroom" ? sp.purpose : "stay";
@@ -69,6 +73,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
       today={today}
       addons={addons}
       initial={{ checkIn, checkOut, adults, children, purpose }}
+      initialMonth={initialMonth}
       payment={{ mode: paymentMode, publishableKey: paymentMode === "stripe" ? (env.stripePublishableKey ?? null) : null }}
       uploadEnabled={isR2Enabled()}
       demo={isDemoMode()}

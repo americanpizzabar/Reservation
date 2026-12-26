@@ -137,7 +137,11 @@ export function ViewRooms({ rooms, title, body }: { rooms: ViewRoom[]; title: st
                 forceMount
                 tabIndex={-1}
                 inert={room.key !== active}
-                className={cn("absolute inset-0 transition-opacity duration-[1100ms] ease-[var(--ease-lamp)]", on ? "opacity-100" : "opacity-0")}
+                className={cn(
+                  "absolute inset-0 transition-opacity",
+                  // 新しい写真を上に重ねて灯し、直前の写真はその下に残しておく（切り替えの途中で暗くならないように）
+                  on ? "z-1 opacity-100 duration-[1100ms] ease-[var(--ease-lamp)]" : "opacity-0 delay-[1100ms] duration-0",
+                )}
               >
                 {loaded.includes(room.key) ? (
                   <span className="absolute block" style={placement(room.summit)}>
@@ -158,7 +162,7 @@ export function ViewRooms({ rooms, title, body }: { rooms: ViewRoom[]; title: st
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            className="absolute bottom-3 right-3 flex h-11 w-11 cursor-pointer items-center justify-center bg-ink-950/70 text-paper transition-colors hover:bg-ink-950"
+            className="absolute bottom-3 right-3 z-2 flex h-11 w-11 cursor-pointer items-center justify-center bg-ink-950/70 text-paper transition-colors hover:bg-ink-950"
             aria-label={playing ? t("viewPause") : t("viewPlay")}
           >
             <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" aria-hidden>
