@@ -17,6 +17,8 @@ export function PlanNav() {
   const [floor, setFloor] = useState<1 | 2>(ROOMS[0].floor);
   // 押した部屋へ移動しているあいだは、途中で通り過ぎる部屋に切り替えない
   const jumping = useRef<number | null>(null);
+  // 読んでいる部屋が変わったときだけ階を合わせる（手で選んだ階が、少し動かしただけで戻らないように）
+  const reading = useRef(ROOMS[0].id);
 
   useEffect(() => {
     const io = new IntersectionObserver(
@@ -25,6 +27,8 @@ export function PlanNav() {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
           const id = (e.target as HTMLElement).dataset.room!;
+          if (id === reading.current) continue;
+          reading.current = id;
           setActive(id);
           setFloor(floorOf(id));
         }
@@ -36,6 +40,7 @@ export function PlanNav() {
   }, []);
 
   function go(id: string) {
+    reading.current = id;
     setActive(id);
     setFloor(floorOf(id));
     if (jumping.current != null) window.clearTimeout(jumping.current);

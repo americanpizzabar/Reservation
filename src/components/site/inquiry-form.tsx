@@ -1,17 +1,28 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 
-export type InquiryPurpose = "stay" | "studio" | "showroom";
+type InquiryPurpose = "stay" | "studio" | "showroom";
 const PURPOSES: InquiryPurpose[] = ["stay", "studio", "showroom"];
 
-export function InquiryForm({ slug, defaultPurpose }: { slug: string; defaultPurpose: InquiryPurpose }) {
+/** /contact?purpose=studio のように用件つきで開かれたら、その用件を選んでおく */
+function PurposeFromUrl({ onChange }: { onChange: (purpose: InquiryPurpose) => void }) {
+  const requested = useSearchParams().get("purpose");
+  useEffect(() => {
+    const purpose = PURPOSES.find((p) => p === requested);
+    if (purpose) onChange(purpose);
+  }, [requested, onChange]);
+  return null;
+}
+
+export function InquiryForm({ slug }: { slug: string }) {
   const t = useTranslations("inquiry");
   const locale = useLocale();
-  const [purpose, setPurpose] = useState<InquiryPurpose>(defaultPurpose);
+  const [purpose, setPurpose] = useState<InquiryPurpose>("stay");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const done = useRef<HTMLDivElement>(null);
 
@@ -58,6 +69,9 @@ export function InquiryForm({ slug, defaultPurpose }: { slug: string; defaultPur
 
   return (
     <form onSubmit={onSubmit} className="grid gap-6 md:grid-cols-2">
+      <Suspense fallback={null}>
+        <PurposeFromUrl onChange={setPurpose} />
+      </Suspense>
       <Field label={t("purpose")} htmlFor="inq-purpose" className="md:col-span-2">
         <Select id="inq-purpose" name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as InquiryPurpose)}>
           {PURPOSES.map((p) => (

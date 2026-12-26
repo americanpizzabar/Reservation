@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { fontVariables } from "@/app/fonts";
+import { FullJapaneseFonts } from "@/components/site/full-japanese-fonts";
 import "../globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +15,10 @@ export const dynamic = "force-dynamic";
 export default function AdminRootLayout({ children }: LayoutProps<"/admin">) {
   return (
     <html lang="ja" className={fontVariables}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <FullJapaneseFonts />
+      </body>
     </html>
   );
 }

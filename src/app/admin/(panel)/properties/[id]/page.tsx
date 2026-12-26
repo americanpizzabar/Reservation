@@ -138,47 +138,9 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
 
           <Panel title={`写真・動画（${media.length}）`}>
             <p className="mb-4 text-[0.7rem] leading-5 text-fog">
-              「ヒーロー」に指定した画像のうち、並び順がいちばん先の1枚がトップページの最初に大きく表示されます（横長・長辺2400px以上を推奨）。初期設定のダイヤモンド富士の写真に限り、玄関サインの線画が重なります。ギャラリーや間取りのページの写真は、サイトに組み込み済みのものを使います。
+              ここの写真は、ギャラリーのページに並び順どおりに表示されます。「ヒーロー」に指定した画像のうち、並び順がいちばん先の1枚はトップページの最初に大きく表示されます（横長・長辺2400px以上を推奨）。初期設定のダイヤモンド富士の写真に限り、玄関サインの線画が重なります。トップの本文と部屋の紹介の写真は、サイトに組み込み済みのものを使います。
             </p>
-            <ul className="space-y-4">
-              {media.map((m) => (
-                <li key={m.id} className="grid grid-cols-[96px_1fr] gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
-                  <div className="relative h-16 w-24 overflow-hidden bg-ink-800">
-                    {m.mediaType === "image" ? (
-                      <Image src={m.url} alt={m.altJa ?? ""} fill sizes="96px" className="object-cover" />
-                    ) : (
-                      <span className="flex h-full items-center justify-center text-[0.65rem] text-mist">VIDEO</span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <ActionForm action={updateMediaAction} className="grid grid-cols-2 gap-2">
-                      <input type="hidden" name="id" value={m.id} />
-                      <select name="category" defaultValue={m.category} className={cn(selectCls, "h-9 text-xs")}>
-                        {Object.entries(MEDIA_CATEGORY_LABEL).map(([k, v]) => (
-                          <option key={k} value={k}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                      <input name="sortOrder" type="number" defaultValue={m.sortOrder} className={cn(inputCls, "h-9 text-xs")} aria-label="並び順" />
-                      <input name="altJa" defaultValue={m.altJa ?? ""} placeholder="代替テキスト（日）" className={cn(inputCls, "h-9 text-xs")} />
-                      <input name="altEn" defaultValue={m.altEn ?? ""} placeholder="Alt text (EN)" className={cn(inputCls, "h-9 text-xs")} />
-                      <label className="flex items-center gap-1.5 text-xs text-mist">
-                        <input type="checkbox" name="isHero" defaultChecked={m.isHero} className="accent-amber" /> ヒーロー
-                      </label>
-                      <SubmitButton className={cn(btnOutline, "h-9")}>更新</SubmitButton>
-                    </ActionForm>
-                    <ActionForm action={deleteMediaAction} className="mt-1">
-                      <input type="hidden" name="id" value={m.id} />
-                      <SubmitButton className="cursor-pointer text-[0.7rem] text-fog hover:text-danger" confirm="この写真を削除しますか？">
-                        削除
-                      </SubmitButton>
-                    </ActionForm>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-6 border-t border-line pt-5">
+            <div>
               <p className={labelCls}>写真・動画を追加</p>
               {uploadEnabled ? (
                 <MediaUploader propertyId={property.id} />
@@ -215,6 +177,47 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
                 </ActionForm>
               )}
             </div>
+            <details open={media.length <= 12} className="mt-6 border-t border-line pt-5">
+              <summary className="cursor-pointer text-sm text-paper hover:text-amber">登録済みの写真・動画を編集（{media.length}点）</summary>
+              <ul className="mt-5 space-y-4">
+                {media.map((m) => (
+                  <li key={m.id} className="grid grid-cols-[96px_1fr] gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
+                    <div className="relative h-16 w-24 overflow-hidden bg-ink-800">
+                      {m.mediaType === "image" ? (
+                        <Image src={m.url} alt={m.altJa ?? ""} fill sizes="96px" className="object-cover" />
+                      ) : (
+                        <span className="flex h-full items-center justify-center text-[0.65rem] text-mist">VIDEO</span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <ActionForm action={updateMediaAction} className="grid grid-cols-2 gap-2">
+                        <input type="hidden" name="id" value={m.id} />
+                        <select name="category" defaultValue={m.category} className={cn(selectCls, "h-9 text-xs")}>
+                          {Object.entries(MEDIA_CATEGORY_LABEL).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                        <input name="sortOrder" type="number" defaultValue={m.sortOrder} className={cn(inputCls, "h-9 text-xs")} aria-label="並び順" />
+                        <input name="altJa" defaultValue={m.altJa ?? ""} placeholder="代替テキスト（日）" className={cn(inputCls, "h-9 text-xs")} />
+                        <input name="altEn" defaultValue={m.altEn ?? ""} placeholder="Alt text (EN)" className={cn(inputCls, "h-9 text-xs")} />
+                        <label className="flex items-center gap-1.5 text-xs text-mist">
+                          <input type="checkbox" name="isHero" defaultChecked={m.isHero} className="accent-amber" /> ヒーロー
+                        </label>
+                        <SubmitButton className={cn(btnOutline, "h-9")}>更新</SubmitButton>
+                      </ActionForm>
+                      <ActionForm action={deleteMediaAction} className="mt-1">
+                        <input type="hidden" name="id" value={m.id} />
+                        <SubmitButton className="cursor-pointer text-[0.7rem] text-fog hover:text-danger" confirm="この写真を削除しますか？">
+                          削除
+                        </SubmitButton>
+                      </ActionForm>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </Panel>
 
           <Panel title={`オプション（${addons.length}）`}>

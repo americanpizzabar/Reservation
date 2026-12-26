@@ -58,6 +58,15 @@ export function formatLongDate(iso: string, locale: string): string {
   return format(iso, locale, "long", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
 }
 
+/** 読み上げ用の日付を、画面に見えている「日」の数字の前後に分ける（例："Saturday, December " / ", 2026"） */
+export function longDateAround(iso: string, locale: string): [before: string, after: string] {
+  const day = String(Number(iso.slice(8)));
+  const text = formatLongDate(iso, locale);
+  // 日本語は「2027年1月12日」のように月や年にも同じ数字が出るため、「日」の直前にあるものを探す
+  const at = locale === "ja" ? text.indexOf(`${day}日`, text.indexOf("月")) : text.search(new RegExp(`\\b${day},`));
+  return [text.slice(0, at), text.slice(at + day.length)];
+}
+
 /** 期限表示用（年月日のみ） */
 export function formatPlainDate(iso: string, locale: string): string {
   return format(iso, locale, "plain", { year: "numeric", month: "long", day: "numeric" });

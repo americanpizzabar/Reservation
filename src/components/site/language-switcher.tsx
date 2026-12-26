@@ -29,7 +29,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
-        aria-label={`${t("language")}: ${current.native}`}
+        aria-label={`${t("language")}: ${current.native}, ${current.short}`}
         className={cn(
           "group flex h-11 cursor-pointer items-center gap-2 text-sm text-soft transition-colors hover:text-fg data-[state=open]:text-fg",
           pending && "opacity-60",

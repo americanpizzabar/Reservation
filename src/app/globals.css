@@ -24,13 +24,25 @@
   --color-danger: #f09a9a;
   --color-success: #9fd8b0;
 
-  --font-display: var(--font-cormorant), var(--font-noto-serif-jp), "Hiragino Mincho ProN", serif;
+  --font-display: var(--font-cormorant), "Hiragino Mincho ProN", "Yu Mincho", serif;
   --font-caps: var(--font-cinzel), var(--font-cormorant), serif;
-  --font-sans: var(--font-inter), var(--font-noto-sans-jp), "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
 
   --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
   /* 有機ELがふわっと灯るときの明るさの変化 */
   --ease-lamp: cubic-bezier(0.3, 0, 0.12, 1);
+}
+
+/* 和文フォントは日本語のページだけで読み込む。-full は全文字版で、軽量版にない文字が出たときだけ使われる */
+html:lang(ja) {
+  --font-display:
+    var(--font-cormorant), var(--font-serif-jp), var(--font-serif-jp-full, "Hiragino Mincho ProN"), "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-sans:
+    var(--font-inter), var(--font-sans-jp), var(--font-sans-jp-full, "Hiragino Sans"), "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+}
+/* 和文の明朝は、見出しも部屋名も同じ太さにそろえる */
+html:lang(ja) .font-display {
+  font-weight: 400;
 }
 
 /* 面の明暗（.tone-dark / .tone-light）に追従する色。bg-surface / text-soft などで使う */
@@ -394,6 +406,17 @@
 }
 .hero-line--ring {
   animation-delay: 1.35s;
+}
+.hero-ring-sm {
+  display: none;
+}
+@media (max-width: 767px), (max-height: 760px) {
+  .hero-ring-lg {
+    display: none;
+  }
+  .hero-ring-sm {
+    display: block;
+  }
 }
 @keyframes draw {
   from {

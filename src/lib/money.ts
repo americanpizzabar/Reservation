@@ -18,7 +18,9 @@ export function formatJPY(amount: number, locale: string = "ja"): string {
     style: "currency",
     currency: "JPY",
     maximumFractionDigits: 0,
-  }).format(amount);
+  })
+    .format(amount)
+    .replace("￥", "¥"); // 日本語では全角の円記号になるため、サイト全体で半角にそろえる
 }
 
 export function formatApprox(amountJpy: number, currency: DisplayCurrency, locale: string = "en"): string {

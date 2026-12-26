@@ -22,6 +22,7 @@ export function Gallery({ items, categories }: { items: GalleryItem[]; categorie
   const t = useTranslations("gallery");
   const [category, setCategory] = useState<MediaCategory | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const list = useRef<HTMLUListElement>(null);
   const shown = useMemo(() => (category ? items.filter((i) => i.category === category) : items), [items, category]);
   const filters = [{ key: null, label: t("all") }, ...categories];
 
@@ -46,7 +47,7 @@ export function Gallery({ items, categories }: { items: GalleryItem[]; categorie
 
       {/* 並び順のまま左から右へ置き、背の低い列から埋める（写真の縦横比どおりの高さ） */}
       <div className="photo-wall mt-8">
-        <ul>
+        <ul ref={list}>
           {shown.map((item, i) => (
             <li key={item.id} style={{ gridRow: `span ${Math.round((item.height / item.width) * 34) + 1}` }}>
               <button
@@ -74,19 +75,32 @@ export function Gallery({ items, categories }: { items: GalleryItem[]; categorie
         </ul>
       </div>
 
-      <Lightbox items={shown} index={open} onChange={setOpen} />
+      <Lightbox items={shown} index={open} onChange={setOpen} onClosed={(i) => list.current?.querySelectorAll("button")[i]?.focus()} />
     </>
   );
 }
 
-function Lightbox({ items, index, onChange }: { items: GalleryItem[]; index: number | null; onChange: (i: number | null) => void }) {
+function Lightbox({
+  items,
+  index,
+  onChange,
+  onClosed,
+}: {
+  items: GalleryItem[];
+  index: number | null;
+  onChange: (i: number | null) => void;
+  /** 閉じたあと、最後に見ていた写真の番号で呼ばれる */
+  onClosed: (last: number) => void;
+}) {
   const t = useTranslations("gallery");
+  const last = useRef(0);
   const start = useRef<{ x: number; y: number } | null>(null);
   const item = index == null ? null : items[index];
   const move = useCallback((d: 1 | -1) => index != null && onChange((index + d + items.length) % items.length), [index, items.length, onChange]);
 
   useEffect(() => {
     if (index == null) return;
+    last.current = index;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight") move(1);
       if (e.key === "ArrowLeft") move(-1);
@@ -100,7 +114,15 @@ function Lightbox({ items, index, onChange }: { items: GalleryItem[]; index: num
     <Dialog.Root open={item != null} onOpenChange={(o) => !o && onChange(null)}>
       <Dialog.Portal>
         <Dialog.Overlay className="fade-in fixed inset-0 z-[80] bg-[#050505]" />
-        <Dialog.Content className="tone-dark fixed inset-0 z-[81] flex flex-col bg-transparent! focus:outline-none" aria-describedby={undefined}>
+        <Dialog.Content
+          className="tone-dark fixed inset-0 z-[81] flex flex-col bg-transparent! focus:outline-none"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(e) => {
+            // 一覧の、最後に見ていた写真へ戻す
+            e.preventDefault();
+            onClosed(last.current);
+          }}
+        >
           <Dialog.Title className="sr-only">{t("title")}</Dialog.Title>
           <div className="flex shrink-0 items-center justify-between px-4 py-2 md:px-6 md:py-4">
             <p className="text-sm tabular-nums text-faint" aria-live="polite">

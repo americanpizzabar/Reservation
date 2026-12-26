@@ -37,7 +37,8 @@ export function Hero({
               src="/photos/lumina-fuji/hero-diamond-fuji.jpg"
               alt={image.alt}
               fill
-              preload
+              loading="eager"
+              fetchPriority="high"
               quality={85}
               sizes="(max-aspect-ratio: 1/1) 65vh, 100vw"
               className="object-cover"
@@ -55,10 +56,15 @@ export function Hero({
                   <stop offset="0.3" stopColor="#f0dcb4" />
                   <stop offset="1" stopColor="#f0dcb4" stopOpacity="0" />
                 </linearGradient>
+                <linearGradient id="hero-ring-sm" gradientUnits="userSpaceOnUse" x1="0" y1="410" x2="0" y2="525">
+                  <stop offset="0.1" stopColor="#f0dcb4" />
+                  <stop offset="1" stopColor="#f0dcb4" stopOpacity="0" />
+                </linearGradient>
               </defs>
               <path className="hero-line" pathLength={1} d={RIDGE} stroke="url(#hero-ridge)" />
-              <circle className="hero-line hero-line--ring hidden md:block" pathLength={1} cx="675" cy="448" r="215" stroke="url(#hero-ring)" />
-              <circle className="hero-line hero-line--ring md:hidden" pathLength={1} cx="675" cy="443" r="190" stroke="url(#hero-ring)" />
+              {/* スマートフォンと縦の短い画面では、社名に届かない小さい円にする */}
+              <circle className="hero-line hero-line--ring hero-ring-lg" pathLength={1} cx="675" cy="448" r="215" stroke="url(#hero-ring)" />
+              <circle className="hero-line hero-line--ring hero-ring-sm" pathLength={1} cx="675" cy="443" r="190" stroke="url(#hero-ring-sm)" />
             </svg>
           </div>
         ) : (
@@ -81,7 +87,7 @@ export function Hero({
           RESIDENCE YAMANAKAKO
         </p>
         <p
-          className="hero-rise mt-6 max-w-[34em] text-[1.05rem] leading-7 max-md:[@media(max-height:760px)]:mt-4 text-paper [text-shadow:0_1px_18px_rgb(0_0_0/0.8)] md:mt-7 md:text-lg"
+          className="hero-rise mt-6 max-w-[34em] text-balance text-[1.05rem] leading-7 [word-break:auto-phrase] max-md:[@media(max-height:760px)]:mt-4 text-paper [text-shadow:0_1px_18px_rgb(0_0_0/0.8)] md:mt-7 md:text-lg"
           style={rise(1)}
         >
           {t("heroLead")}

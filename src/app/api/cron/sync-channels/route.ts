@@ -3,6 +3,7 @@ import { runMaintenance } from "@/lib/booking/maintenance";
 import { syncAllProperties } from "@/lib/channel-sync/service";
 import { env, isDemoMode } from "@/lib/env";
 import { safeEqual } from "@/lib/ids";
+import { refreshPublicPages } from "@/lib/public-pages";
 
 /**
  * GET|POST /api/cron/sync-channels
@@ -28,6 +29,7 @@ async function handle(request: Request) {
   const started = Date.now();
   const maintenance = await runMaintenance();
   const results = await syncAllProperties({ types, onlyStale: url.searchParams.get("stale") === "1" });
+  refreshPublicPages();
   return Response.json({ ok: true, durationMs: Date.now() - started, maintenance, results });
 }
 

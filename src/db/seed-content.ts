@@ -66,7 +66,7 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       descriptionJa:
         "山中湖・平野エリアの静かな場所に建つ、2,000㎡の敷地の一棟貸切ヴィラ。リビングやダイニングはもちろん、すべての部屋から正面に富士山を望みます。朝日に染まる赤富士から夕暮れのシルエットまで、時間とともに変わる景色をお楽しみください。館内の照明はすべて、太陽光に近い有機EL。ブルーライトを抑えたやさしい光が、旅先でのくつろぎと眠りを支えます。最大7名まで、一日一組の完全貸切です。",
       descriptionEn:
-        "A whole-house private villa on a 2,000㎡ plot in the quiet Hirano area of Lake Yamanaka. Mt. Fuji stands directly ahead from every room, not only the living and dining spaces, and it changes by the hour: red at sunrise, a silhouette at dusk. Every lamp in the house is OLED, a soft, sun-like light with less blue in it that helps you unwind and sleep. For up to 7 guests, one party at a time.",
+        "A whole-house private villa on a 2,000 m² plot in the quiet Hirano area of Lake Yamanaka. Mt. Fuji stands directly ahead from every room, not only the living and dining spaces, and it changes by the hour: red at sunrise, a silhouette at dusk. Every lamp in the house is OLED, a soft, sun-like light with less blue in it that helps you unwind and sleep. For up to 7 guests, one party at a time.",
       locationJa: "山梨県・山中湖村",
       locationEn: "Lake Yamanaka, Yamanashi",
       entityName: "LUMINA合同会社（サンプル）",

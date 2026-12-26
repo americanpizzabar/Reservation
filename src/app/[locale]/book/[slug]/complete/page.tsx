@@ -16,6 +16,8 @@ import { safeEqual } from "@/lib/ids";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById } from "@/lib/properties";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);

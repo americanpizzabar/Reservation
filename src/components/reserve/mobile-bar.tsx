@@ -9,7 +9,7 @@ import { formatShortDate } from "@/lib/calendar-utils";
 import { cn } from "@/lib/utils";
 import { useStay } from "./stay-context";
 
-/** スマートフォン下部の予約バー（トップページではヒーローを過ぎてから表示） */
+/** スマートフォン下部の予約バー（トップページではヒーローを過ぎてから表示。入力の邪魔になるお問い合わせページでは出さない） */
 export function MobileBar() {
   const t = useTranslations();
   const locale = useLocale();
@@ -25,11 +25,12 @@ export function MobileBar() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  if (!ctx || ctx.hidden) return null;
+  if (!ctx || ctx.hidden || pathname === "/contact") return null;
   const { house, stay, canBook, quote, setPanelOpen } = ctx;
   const shown = !isHome || past;
   return (
-    <div
+    <aside
+      aria-label={t("reserve.title")}
       inert={!shown}
       className={cn(
         "glass fixed inset-x-0 bottom-0 z-30 border-t border-line px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 transition-transform duration-500 ease-[var(--ease-luxe)] lg:hidden",
@@ -57,6 +58,6 @@ export function MobileBar() {
           {t("nav.reserve")}
         </button>
       </div>
-    </div>
+    </aside>
   );
 }

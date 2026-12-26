@@ -18,6 +18,7 @@ export function ReserveSheet() {
   const locale = useLocale();
   const ctx = useStay();
   const content = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   if (!ctx || ctx.hidden) return null;
   const { house, stay, ready, canBook, quote, bookHref, setRange, panelOpen, setPanelOpen } = ctx;
 
@@ -31,7 +32,13 @@ export function ReserveSheet() {
           onOpenAutoFocus={(e) => {
             // 最初のボタンに枠が出ないよう、パネル自体にフォーカスする
             e.preventDefault();
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             content.current?.focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            // パネルを開いたボタンへ戻す
+            e.preventDefault();
+            opener.current?.focus({ preventScroll: true });
           }}
         >
           <div className="flex shrink-0 items-center justify-between gap-4 border-b border-rule px-5 py-3 md:px-10 md:py-5">

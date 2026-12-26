@@ -40,11 +40,11 @@ export default async function GuidePage({ params }: PageProps<"/[locale]/guide">
         <dl className="grid grid-cols-2 border border-rule">
           <div className="border-r border-rule p-5">
             <dt className="label">{t("common.checkIn")}</dt>
-            <dd className="mt-1 font-display text-[2rem] font-medium leading-none">{t("guide.from", { time: property.checkInTime })}</dd>
+            <dd className="mt-1.5 whitespace-nowrap font-display text-[1.6rem] font-medium leading-none sm:text-[2rem]">{t("guide.from", { time: property.checkInTime })}</dd>
           </div>
           <div className="p-5">
             <dt className="label">{t("common.checkOut")}</dt>
-            <dd className="mt-1 font-display text-[2rem] font-medium leading-none">{t("guide.until", { time: property.checkOutTime })}</dd>
+            <dd className="mt-1.5 whitespace-nowrap font-display text-[1.6rem] font-medium leading-none sm:text-[2rem]">{t("guide.until", { time: property.checkOutTime })}</dd>
           </div>
         </dl>
         <p className="body mt-6">{t("guide.arrivalBody", { time: property.checkInTime })}</p>
@@ -77,7 +77,7 @@ export default async function GuidePage({ params }: PageProps<"/[locale]/guide">
           <tbody>
             {policy.rows.map((r) => (
               <tr key={r.range} className="border-b border-rule">
-                <td className="py-4 pr-4 text-base leading-7 text-fg">{r.range}</td>
+                <td className="py-4 pr-4 text-base leading-7 text-fg">{r.range.replace("check-in", "check\u2011in")}</td>
                 <td className="whitespace-nowrap py-4 text-right text-base text-fg">
                   {r.refundPercent > 0 ? t("guide.refundPercent", { percent: r.refundPercent }) : t("guide.noRefund")}
                 </td>

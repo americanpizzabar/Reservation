@@ -356,9 +356,9 @@ export async function syncAllProperties(opts: { types?: ("rates" | "ical")[]; on
 
 /**
  * 閲覧時の鮮度維持（Hobbyプランの1日1回Cronを補完）：
- * iCal は15分、価格は6時間を超えて古ければバックグラウンドで更新する。
+ * iCal は15分、価格は6時間を超えて古ければバックグラウンドで更新する。更新したら true を返す。
  */
-export async function refreshIfStale(property: Property) {
+export async function refreshIfStale(property: Property): Promise<boolean> {
   const now = Date.now();
   const tasks: ("rates" | "ical")[] = [];
   if (property.airbnbIcalUrl && (!property.lastIcalSyncAt || now - property.lastIcalSyncAt.getTime() > 15 * 60_000)) {
@@ -370,7 +370,7 @@ export async function refreshIfStale(property: Property) {
   ) {
     tasks.push("rates");
   }
-  if (tasks.length === 0) return;
+  if (tasks.length === 0) return false;
   // 多重実行を避けるため、先に同期時刻を進めておく
   const db = await getDb();
   await db
@@ -381,6 +381,7 @@ export async function refreshIfStale(property: Property) {
     })
     .where(eq(properties.id, property.id));
   await syncProperty(property, tasks);
+  return true;
 }
 
 export async function recentSyncLogs(limit = 100) {

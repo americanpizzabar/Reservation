@@ -88,6 +88,8 @@ function RoomSection({ room, locale, floorLabel }: { room: Room; locale: string;
   const [main, ...rest] = room.photos;
   const portrait = isPortrait(main);
   const mixed = rest.some(isPortrait);
+  /** 写真が2枚の部屋は左右に並べる */
+  const pair = !portrait && rest.length === 1;
   const text = (
     <div className={portrait ? undefined : "mt-7"}>
       <p className="label">{floorLabel}</p>
@@ -112,6 +114,15 @@ function RoomSection({ room, locale, floorLabel }: { room: Room; locale: string;
           <Photo name={main} locale={locale} sizes="(min-width: 1024px) 28vw, 100vw" className="aspect-[4/5]" />
           {text}
         </div>
+      ) : pair ? (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {room.photos.map((name) => (
+              <Photo key={name} name={name} locale={locale} sizes="(min-width: 1024px) 28vw, (min-width: 640px) 50vw, 100vw" className="aspect-[3/2] sm:aspect-[4/5]" />
+            ))}
+          </div>
+          {text}
+        </>
       ) : (
         <>
           <Photo name={main} locale={locale} sizes="(min-width: 1024px) 56vw, 100vw" className="aspect-[3/2]" />

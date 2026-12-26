@@ -1,5 +1,6 @@
 import "server-only";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
@@ -13,6 +14,12 @@ type DbHolder = { client: Client; db: Database; ready?: Promise<void> };
 const globalForDb = globalThis as unknown as { __luminaDb?: DbHolder };
 
 function demoDatabaseUrl(): string {
+  // ビルド中は複数のプロセスが同時にページを作るため、書き込みがぶつからないようプロセスごとに一時ファイルを使う
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    const file = path.join(os.tmpdir(), `lumina-build-${process.pid}.db`);
+    process.once("exit", () => ["", "-wal", "-shm"].forEach((suffix) => fs.rmSync(file + suffix, { force: true })));
+    return `file:${file}`;
+  }
   // Vercel 上では書き込み可能な /tmp、ローカルでは .data/ に SQLite ファイルを作成
   const dir = process.env.VERCEL ? "/tmp/lumina" : path.join(process.cwd(), ".data");
   fs.mkdirSync(dir, { recursive: true });

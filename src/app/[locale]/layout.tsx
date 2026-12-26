@@ -10,6 +10,7 @@ import { StayProvider } from "@/components/reserve/stay-context";
 import { CurrencyProvider } from "@/components/site/currency";
 import { DemoBanner } from "@/components/site/demo-banner";
 import { SiteFooter } from "@/components/site/footer";
+import { FullJapaneseFonts } from "@/components/site/full-japanese-fonts";
 import { SiteHeader } from "@/components/site/header";
 import { routing } from "@/i18n/routing";
 import { fullRefundDays } from "@/lib/cancellation";
@@ -52,7 +53,15 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
-export const dynamic = "force-dynamic";
+/**
+ * 案内ページは作り置きしておき、開かれた瞬間に返す。
+ * 管理画面での保存や料金の同期のたびに作り直し（lib/public-pages.ts）、何もなくても1時間ごとに更新する。
+ */
+export const revalidate = 3600;
+
+export function generateStaticParams() {
+  return routing.locales.map((locale) => ({ locale }));
+}
 
 export default async function LocaleLayout({ children, params }: LayoutProps<"/[locale]">) {
   const { locale } = await params;
@@ -106,6 +115,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
             )}
           </CurrencyProvider>
         </NextIntlClientProvider>
+        {locale === "ja" ? <FullJapaneseFonts /> : null}
       </body>
     </html>
   );

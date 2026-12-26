@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuote, type QuoteResponse } from "@/components/booking/use-quote";
+import { useToday } from "@/components/reserve/use-today";
 import { usePathname } from "@/i18n/navigation";
+import { todayInTokyo } from "@/lib/dates";
 
 /** 公開中の物件のうち、予約UIで使う項目（サーバーから渡す） */
 export type StayHouse = {
@@ -48,14 +50,15 @@ function clampGuests(adults: number, children: number, max: number): [number, nu
 }
 
 /** URL（共有リンク）→ sessionStorage（言語切替・再読み込み）の順に前回の選択を復元 */
-function restore(house: StayHouse): StaySelection | null {
+function restore(maxGuests: number): StaySelection | null {
+  const today = todayInTokyo();
   const parse = (get: (key: string) => string | null | undefined): StaySelection | null => {
     const checkIn = get("checkIn") ?? "";
     const checkOut = get("checkOut") ?? "";
     const adultsRaw = get("adults");
-    const valid = DATE_RE.test(checkIn) && checkIn >= house.today;
+    const valid = DATE_RE.test(checkIn) && checkIn >= today;
     if (!valid && !adultsRaw) return null;
-    const [adults, children] = clampGuests(Number(adultsRaw ?? 2), Number(get("children") ?? 0), house.maxGuests);
+    const [adults, children] = clampGuests(Number(adultsRaw ?? 2), Number(get("children") ?? 0), maxGuests);
     return {
       checkIn: valid ? checkIn : null,
       checkOut: valid && DATE_RE.test(checkOut) && checkOut > checkIn ? checkOut : null,
@@ -75,7 +78,9 @@ function restore(house: StayHouse): StaySelection | null {
 }
 
 /** 日程・人数の選択と見積りを、サイト全体（ヘッダー・トップ・予約パネル）で共有する */
-export function StayProvider({ house, children }: { house: StayHouse; children: ReactNode }) {
+export function StayProvider({ house: rendered, children }: { house: StayHouse; children: ReactNode }) {
+  const today = useToday(rendered.today);
+  const house = useMemo(() => ({ ...rendered, today }), [rendered, today]);
   const pathname = usePathname();
   const hidden = pathname.startsWith("/book/") || pathname.startsWith("/stays/");
   const [stay, setStay] = useState<StaySelection>({ checkIn: null, checkOut: null, adults: 2, children: 0 });
@@ -85,7 +90,7 @@ export function StayProvider({ house, children }: { house: StayHouse; children: 
 
   // 復元は初回表示時のみ。復元が反映されてから保存・URL反映を始める
   useEffect(() => {
-    const saved = restore(house);
+    const saved = restore(rendered.maxGuests);
     if (saved) setStay(saved);
     setRestored(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps

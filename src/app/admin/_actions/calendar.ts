@@ -11,6 +11,7 @@ import { ensureInventoryRows } from "@/lib/booking/service";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { diffDays, eachDay, isISODate } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
+import { refreshPublicPages } from "@/lib/public-pages";
 
 const schema = z.object({
   propertyId: z.string().min(1).max(64),
@@ -88,6 +89,7 @@ export async function updateCalendarAction(_prev: ActionResult, formData: FormDa
     status: "success",
     message: `${OP_LABEL[op]}: ${property.name} ${from}〜${to}${detail ? ` ${detail}` : ""}（${session.user.email}）`,
   });
+  refreshPublicPages();
   refresh();
   return ok(`${from} 〜 ${to}（${days.length}日）に「${OP_LABEL[op]}${detail ? ` ${detail}` : ""}」を適用しました`);
 }

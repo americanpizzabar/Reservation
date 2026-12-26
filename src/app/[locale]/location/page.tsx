@@ -27,7 +27,7 @@ export default async function LocationPage({ params }: PageProps<"/[locale]/loca
     <main>
       <section className="tone-dark">
         <PageTitle title={t("title")} lead={t("lead")} />
-        <Photo name="cap-cloud-fuji" locale={locale} sizes="100vw" quality={85} light={false} preload className="mt-14 h-[58svh] min-h-80 w-full lg:mt-20 lg:h-[76svh]" imageClassName="object-[50%_18%]" />
+        <Photo name="cap-cloud-fuji" locale={locale} sizes="100vw" quality={85} light={false} preload className="mt-12 h-[19rem] w-full sm:h-[24rem] lg:mt-16 lg:h-[min(36vw,60svh)]" imageClassName="object-bottom" />
       </section>
 
       <section className="tone-light">

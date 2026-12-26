@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { after } from "next/server";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Hero } from "@/components/home/hero";
 import { Closing, Intro, Light, Occasions, Place, PlanTeaser, Questions, Rates, Rooms, Views } from "@/components/home/sections";
@@ -8,7 +7,6 @@ import { photo } from "@/content/photos";
 import { pick, PUBLIC_ADDRESS } from "@/content/site";
 import { amenityLabel } from "@/lib/amenities";
 import { fullRefundDays } from "@/lib/cancellation";
-import { refreshIfStale } from "@/lib/channel-sync/service";
 import { getSiteUrl } from "@/lib/env";
 import { getMedia, getSiteProperty, heroMedia, localized, lowestNightlyPrice } from "@/lib/properties";
 import { jsonLd, localeAlternates, localizedPath } from "@/lib/seo";
@@ -24,9 +22,6 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
   setRequestLocale(locale);
   const property = await getSiteProperty();
   if (!property) return <NotReady />;
-  // 表示は待たせず、古くなった空室・料金を裏で取り直す
-  after(() => refreshIfStale(property).catch((e) => console.error("[home] refresh failed", e)));
-
   const [media, lowestPrice] = await Promise.all([getMedia(property.id), lowestNightlyPrice(property)]);
   const hero = heroMedia(media).day;
   const fallback = photo("diamond-fuji", locale);

@@ -3,6 +3,7 @@ import { jsonError } from "@/lib/api";
 import { refreshIfStale } from "@/lib/channel-sync/service";
 import { addDays, diffDays, isISODate, todayInTokyo } from "@/lib/dates";
 import { buildPublicCalendar, getPropertyBySlug } from "@/lib/properties";
+import { refreshPublicPages } from "@/lib/public-pages";
 
 /**
  * GET /api/villas/[slug]/calendar?from=YYYY-MM-DD&to=YYYY-MM-DD
@@ -23,7 +24,13 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/villas/[
 
   const days = await buildPublicCalendar(property, from, to);
   // Hobby プランの Cron（1日1回）を補完：古いキャッシュは応答後にバックグラウンド更新
-  after(() => refreshIfStale(property).catch((error) => console.error("[calendar] refresh failed", error)));
+  after(async () => {
+    try {
+      if (await refreshIfStale(property)) refreshPublicPages();
+    } catch (error) {
+      console.error("[calendar] refresh failed", error);
+    }
+  });
 
   return Response.json(
     { slug: property.slug, currency: "JPY", minNightsDefault: property.minNightsDefault, days },

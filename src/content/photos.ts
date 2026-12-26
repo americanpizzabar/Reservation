@@ -16,7 +16,7 @@ export const PHOTOS = {
   "diamond-fuji": { ...L, category: "view", en: "Diamond Fuji: the sun setting on the summit", ja: "山頂に陽が沈むダイヤモンド富士" },
   "sunset-fuji": { w: 2400, h: 1800, category: "view", en: "Mt. Fuji against a burning sunset sky", ja: "燃えるような夕焼けと富士山" },
   "dusk-fuji": { ...L, category: "view", en: "Mt. Fuji at dusk, seen from the balcony", ja: "バルコニーから望む夕暮れの富士山" },
-  "cap-cloud-fuji": { w: 2400, h: 1350, category: "view", en: "Mt. Fuji wearing a cap cloud", ja: "笠雲をかぶった富士山" },
+  "cap-cloud-fuji": { w: 2400, h: 945, category: "view", en: "Mt. Fuji wearing a cap cloud", ja: "笠雲をかぶった富士山" },
   "glass-fuji": { ...L, category: "view", en: "Mt. Fuji behind wine glasses", ja: "グラス越しの富士山" },
   "champagne-fuji": { ...P, category: "view", en: "Champagne glasses and Mt. Fuji", ja: "シャンパングラスと富士山" },
   "balcony-fuji": { ...L, category: "view", en: "Mt. Fuji from the balcony", ja: "バルコニーから望む富士山" },
@@ -79,7 +79,7 @@ export const PHOTOS = {
   // 外観・エントランス
   "exterior-dusk": { w: 2400, h: 1689, category: "exterior", en: "The entrance side of the house at dusk", ja: "夕暮れに灯る、玄関側の外観" },
   "exterior-lawn": { ...L, category: "exterior", en: "The house under a deep blue sky", ja: "深い青空の下の外観" },
-  "exterior-day": { w: 2400, h: 1350, category: "exterior", en: "The house on its 2,000㎡ plot", ja: "2,000㎡の敷地に建つ外観" },
+  "exterior-day": { w: 2400, h: 1350, category: "exterior", en: "The house on its 2,000 m² plot", ja: "2,000㎡の敷地に建つ外観" },
   "exterior-fuji": { ...L, category: "exterior", en: "The house with Mt. Fuji behind it", ja: "富士山を背にした外観" },
   "balcony-glass": { ...L, category: "exterior", en: "Mt. Fuji reflected in the balcony windows", ja: "バルコニーの窓に映る富士山" },
   "balcony-wide": { ...L, category: "exterior", en: "The wide balcony with a glass balustrade", ja: "ガラスの手すりを巡らせた広いバルコニー" },

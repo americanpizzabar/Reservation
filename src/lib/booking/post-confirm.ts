@@ -6,6 +6,7 @@ import { getChannelAdapter } from "@/lib/channel-sync";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { sendBookingConfirmation, sendOwnerBookingNotification } from "@/lib/email/notifications";
 import { isR2Enabled } from "@/lib/env";
+import { refreshPublicPages } from "@/lib/public-pages";
 import { moveObject } from "@/lib/storage";
 
 /**
@@ -13,6 +14,7 @@ import { moveObject } from "@/lib/storage";
  *  - ゲスト確認メール / オーナー通知メール
  *  - チャネル（SC）への予約通知（Airbnb ミラーリング時は iCal エクスポートで反映）
  *  - パスポート画像を pending/ から予約別フォルダへ移動
+ *  - 作り置きの公開ページを更新（「1泊¥○○から」は空いている日の最安値のため）
  */
 export async function runPostConfirmation(bookingId: string): Promise<void> {
   const db = await getDb();
@@ -111,4 +113,6 @@ export async function runPostConfirmation(bookingId: string): Promise<void> {
       }
     }
   }
+
+  refreshPublicPages();
 }

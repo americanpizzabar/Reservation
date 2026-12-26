@@ -12,6 +12,10 @@ function isDoc(v: string): v is LegalDoc {
   return (LEGAL_DOCS as string[]).includes(v);
 }
 
+export function generateStaticParams() {
+  return LEGAL_DOCS.map((doc) => ({ doc }));
+}
+
 export async function generateMetadata({ params }: PageProps<"/[locale]/legal/[doc]">): Promise<Metadata> {
   const { locale, doc } = await params;
   if (!isDoc(doc)) return {};

@@ -8,6 +8,7 @@ import { fail, ok, type ActionResult } from "@/lib/admin/action-result";
 import { requireAdmin } from "@/lib/auth";
 import { runMaintenance } from "@/lib/booking/maintenance";
 import { syncAllProperties, syncProperty } from "@/lib/channel-sync/service";
+import { refreshPublicPages } from "@/lib/public-pages";
 
 const LABEL: Record<string, string> = { rates: "価格", ical: "iCal" };
 
@@ -21,6 +22,7 @@ export async function syncNowAction(_prev: ActionResult, formData: FormData): Pr
     if (target === "all") {
       const results = await syncAllProperties({ types });
       const failed = results.flatMap((r) => Object.entries(r.results).filter(([, v]) => !v.ok).map(([k, v]) => `${r.name} ${LABEL[k]}: ${v.message}`));
+      refreshPublicPages();
       refresh();
       return failed.length ? fail(`一部失敗しました — ${failed.join(" / ")}`) : ok(`全${results.length}物件の同期が完了しました`);
     }
@@ -29,6 +31,7 @@ export async function syncNowAction(_prev: ActionResult, formData: FormData): Pr
     if (!property) return fail("物件が見つかりません");
     const results = await syncProperty(property, types);
     const lines = Object.entries(results).map(([k, v]) => `${LABEL[k]}: ${v.message}`);
+    refreshPublicPages();
     refresh();
     return Object.values(results).every((r) => r.ok) ? ok(lines.join(" / ")) : fail(lines.join(" / "));
   } catch (error) {

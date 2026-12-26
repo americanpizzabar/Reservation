@@ -12,6 +12,8 @@ import { formatDate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById, localized, operatorName } from "@/lib/properties";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 const STATUS_TONE = { confirmed: "success", pending_payment: "amber", cancelled: "danger", expired: "muted" } as const;

@@ -1,11 +1,11 @@
 import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
-import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { BRAND, PUBLIC_ADDRESS } from "@/content/site";
 import type { Booking, Property } from "@/db/schema";
 import { formatDate, todayInTokyo } from "@/lib/dates";
+import { pdfFontkit } from "@/lib/pdf-fontkit";
 import { CONSUMPTION_TAX_RATE } from "@/lib/pricing";
 
 /**
@@ -56,7 +56,7 @@ class Writer {
 
 export async function renderReceiptPdf(booking: Booking, property: Property): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
+  pdf.registerFontkit(pdfFontkit);
   const font = await pdf.embedFont(await loadFont(), { subset: true });
   const page = pdf.addPage([595.28, 841.89]);
   const w = new Writer(page, font);

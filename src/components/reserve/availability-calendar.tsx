@@ -8,9 +8,9 @@ import {
   addDaysISO,
   addMonthsISO,
   compactYen,
-  formatLongDate,
   formatMonthTitle,
   formatShortDate,
+  longDateAround,
   monthEnd,
   monthGrid,
   monthStart,
@@ -45,7 +45,9 @@ type CheckoutState = "ok" | "tooShort" | "blocked";
 export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange, minNightsDefault, className }: Props) {
   const t = useTranslations("calendar");
   const locale = useLocale();
-  const [cursor, setCursor] = useState(() => monthStart(checkIn ?? today));
+  const [shown, setCursor] = useState(() => monthStart(checkIn ?? today));
+  // 作り置きしたページが前の月のものでも、過ぎた月は表示しない
+  const cursor = shown < monthStart(today) ? monthStart(today) : shown;
   const [days, setDays] = useState<Map<string, CalendarDayData>>(new Map());
   const loadedMonths = useRef(new Set<string>());
   const [loading, setLoading] = useState(false);
@@ -183,13 +185,13 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
   return (
     <div className={className}>
       <div className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => setCursor((c) => addMonthsISO(c, -1))} disabled={!canPrev} className={navBtn} aria-label={t("prev")}>
+        <button type="button" onClick={() => setCursor(addMonthsISO(cursor, -1))} disabled={!canPrev} className={navBtn} aria-label={t("prev")}>
           <ChevronLeft className="h-5 w-5" strokeWidth={1.4} aria-hidden />
         </button>
         <p className="text-center text-base text-fg" aria-live="polite">
           {checkIn && checkOut ? t("selected", { count: nightsBetween(checkIn, checkOut) }) : selectingCheckOut ? t("selectCheckOut") : t("selectCheckIn")}
         </p>
-        <button type="button" onClick={() => setCursor((c) => addMonthsISO(c, 1))} disabled={!canNext} className={navBtn} aria-label={t("next")}>
+        <button type="button" onClick={() => setCursor(addMonthsISO(cursor, 1))} disabled={!canNext} className={navBtn} aria-label={t("next")}>
           <ChevronRight className="h-5 w-5" strokeWidth={1.4} aria-hidden />
         </button>
       </div>
@@ -239,6 +241,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                     : showMinStayMark
                       ? t("minNights", { count: nightMin })
                       : undefined;
+                const [before, after] = longDateAround(date, locale);
                 const status = isStart ? t("checkInDay") : isEnd ? t("checkOutDay") : available ? t("available") : past ? "" : t("unavailable");
                 return (
                   <button
@@ -249,9 +252,6 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                     onClick={() => handleClick(date)}
                     onMouseEnter={() => setHover(date)}
                     aria-pressed={isStart || isEnd}
-                    aria-label={[formatLongDate(date, locale), status, info?.price != null && available ? `¥${info.price.toLocaleString("en-US")}` : "", reason ?? ""]
-                      .filter(Boolean)
-                      .join(", ")}
                     title={reason}
                     className={cn(
                       "relative flex h-15 flex-col items-center justify-center text-[0.98rem] transition-colors duration-200",
@@ -263,11 +263,16 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                     )}
                   >
                     {showMinStayMark ? <span aria-hidden className="lamp absolute right-1.5 top-2 h-1.5! w-1.5!" /> : null}
+                    <span className="sr-only">{before}</span>
                     <span className={cn("leading-none tabular-nums", !available && !past && !checkoutCandidate && !isStart && !isEnd && "line-through")}>
                       {Number(date.slice(8))}
                     </span>
+                    <span className="sr-only">
+                      {[after, status, info?.price != null && available ? `¥${info.price.toLocaleString("en-US")}` : "", reason ?? ""].filter(Boolean).join(", ")}
+                    </span>
                     {info?.price != null && available && !past ? (
                       <span
+                        aria-hidden
                         className={cn(
                           "mt-1.5 text-xs leading-none tabular-nums",
                           isStart || isEnd ? "text-on-action/80" : tooShort || minStayBlocked || dimmedForCheckout ? "text-faint/60" : "text-soft",
@@ -276,7 +281,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                         {compactYen(info.price, locale)}
                       </span>
                     ) : checkoutCandidate && !available ? (
-                      <span className={cn("mt-1.5 text-xs leading-none", isEnd ? "text-on-action/80" : "text-accent")}>{t("out")}</span>
+                      <span aria-hidden className={cn("mt-1.5 text-xs leading-none", isEnd ? "text-on-action/80" : "text-accent")}>{t("out")}</span>
                     ) : (
                       <span className="mt-1.5 h-3" />
                     )}

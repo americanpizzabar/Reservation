@@ -186,7 +186,8 @@ export async function PlanTeaser({ locale }: { locale: string }) {
             </p>
           </div>
         </div>
-        <Link href="/house" className="mt-14 grid gap-14 lg:mt-20 lg:grid-cols-2 lg:gap-12" aria-label={t("planLink")}>
+        <Link href="/house" className="mt-14 grid gap-14 lg:mt-20 lg:grid-cols-2 lg:gap-12">
+          <span className="sr-only">{t("planLink")}</span>
           {([2, 1] as const).map((floor) => (
             <span key={floor} className="block">
               <PlanDrawing floor={floor} locale={locale} fujiLabel={th("fujiSide")} />
@@ -266,8 +267,9 @@ export async function Place({ property, locale }: SectionProps) {
           <p className="body mt-6">{localized(property, "access", locale)}</p>
           <ul className="mt-9 border-t border-rule">
             {PLACES.slice(0, 5).map((p) => (
-              <li key={p.name.en} className="border-b border-rule py-3.5 text-base text-fg">
-                {pick(p.name, locale)}
+              <li key={p.name.en} className="flex flex-wrap items-baseline justify-between gap-x-6 border-b border-rule py-3.5">
+                <span className="text-base text-fg">{pick(p.name, locale)}</span>
+                <span className="text-[0.95rem] text-soft">{pick(p.note, locale)}</span>
               </li>
             ))}
           </ul>

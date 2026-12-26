@@ -43,8 +43,11 @@ function placement([sx, sy]: [number, number]) {
 export function ViewRooms({ rooms, title, body }: { rooms: ViewRoom[]; title: string; body: string }) {
   const t = useTranslations("home");
   const [active, setActive] = useState(rooms[0].key);
-  // 表示した部屋とその次だけを読み込む
+  // まず表示中の部屋とその次を読み込み、しばらく見ている人には残りも用意する
   const [loaded, setLoaded] = useState<string[]>([rooms[0].key]);
+  // 選んだ部屋の写真が届くまでは、直前の写真を見せておく
+  const [visible, setVisible] = useState(rooms[0].key);
+  const [ready, setReady] = useState<string[]>([]);
   const [playing, setPlaying] = useState(false);
   const [inView, setInView] = useState(false);
   const [held, setHeld] = useState(false);
@@ -67,7 +70,13 @@ export function ViewRooms({ rooms, title, body }: { rooms: ViewRoom[]; title: st
     if (!inView) return;
     const next = rooms[(rooms.findIndex((r) => r.key === active) + 1) % rooms.length].key;
     setLoaded((prev) => [...new Set([...prev, active, next])]);
+    const id = setTimeout(() => setLoaded(rooms.map((r) => r.key)), 2500);
+    return () => clearTimeout(id);
   }, [active, inView, rooms]);
+
+  useEffect(() => {
+    if (ready.includes(active)) setVisible(active);
+  }, [active, ready]);
 
   useEffect(() => {
     if (!playing || !inView || held) return;
@@ -120,19 +129,27 @@ export function ViewRooms({ rooms, title, body }: { rooms: ViewRoom[]; title: st
       <div className="lg:col-span-6 lg:col-start-7">
         <div className="relative mx-auto aspect-[4/5] w-full overflow-hidden bg-surface lg:w-[min(100%,calc(84svh*0.8))]">
           {rooms.map((room) => {
-            const on = room.key === active;
+            const on = room.key === visible;
             return (
               <Tabs.Content
                 key={room.key}
                 value={room.key}
                 forceMount
                 tabIndex={-1}
-                inert={!on}
+                inert={room.key !== active}
                 className={cn("absolute inset-0 transition-opacity duration-[1100ms] ease-[var(--ease-lamp)]", on ? "opacity-100" : "opacity-0")}
               >
                 {loaded.includes(room.key) ? (
                   <span className="absolute block" style={placement(room.summit)}>
-                    <Image src={room.src} alt={room.alt} fill quality={75} sizes="(min-width: 1024px) 80rem, 210vw" className="object-fill" />
+                    <Image
+                      src={room.src}
+                      alt={room.alt}
+                      fill
+                      quality={75}
+                      sizes="(min-width: 1024px) 80rem, 150vw"
+                      onLoad={() => setReady((prev) => (prev.includes(room.key) ? prev : [...prev, room.key]))}
+                      className="object-fill"
+                    />
                   </span>
                 ) : null}
               </Tabs.Content>

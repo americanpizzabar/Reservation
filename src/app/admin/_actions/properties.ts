@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { and, eq, max, ne } from "drizzle-orm";
-import { refresh, revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db/client";
@@ -24,6 +24,7 @@ import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { isDemoMode } from "@/lib/env";
 import { newId } from "@/lib/ids";
+import { refreshPublicPages } from "@/lib/public-pages";
 import { deleteObject, isPublicUploadEnabled } from "@/lib/storage";
 
 const optText = (max: number) =>
@@ -239,7 +240,7 @@ export async function updatePropertyAction(_prev: ActionResult, formData: FormDa
     status: "success",
     message: `物件情報を更新: ${parsed.data.name}（${session.user.email}）`,
   });
-  revalidatePath("/", "layout");
+  refreshPublicPages();
   refresh();
   return ok("保存しました");
 }
@@ -325,7 +326,7 @@ export async function addMediaAction(_prev: ActionResult, formData: FormData): P
   if (!parsed.success) return fail(firstError(parsed.error));
   const db = await getDb();
   await db.insert(propertyMedia).values({ id: newId("media"), ...parsed.data });
-  revalidatePath("/", "layout");
+  refreshPublicPages();
   refresh();
   return ok("追加しました");
 }
@@ -343,7 +344,7 @@ export async function updateMediaAction(_prev: ActionResult, formData: FormData)
   if (!parsed.success) return fail(firstError(parsed.error));
   const db = await getDb();
   await db.update(propertyMedia).set(parsed.data).where(eq(propertyMedia.id, id));
-  revalidatePath("/", "layout");
+  refreshPublicPages();
   refresh();
   return ok("更新しました");
 }
@@ -356,7 +357,7 @@ export async function deleteMediaAction(_prev: ActionResult, formData: FormData)
   if (!row) return fail("見つかりません");
   await db.delete(propertyMedia).where(eq(propertyMedia.id, id));
   if (row.r2Key && isPublicUploadEnabled()) await deleteObject("public", row.r2Key).catch(() => undefined);
-  revalidatePath("/", "layout");
+  refreshPublicPages();
   refresh();
   return ok("削除しました");
 }

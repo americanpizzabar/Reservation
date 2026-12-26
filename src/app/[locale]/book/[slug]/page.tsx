@@ -8,6 +8,8 @@ import { env, isDemoMode, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } f
 import { photoUrl } from "@/content/photos";
 import { getActiveAddons, getMedia, getPropertyBySlug, heroMedia, localized } from "@/lib/properties";
 
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata({ params }: PageProps<"/[locale]/book/[slug]">): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale });
