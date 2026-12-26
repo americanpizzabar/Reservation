@@ -314,7 +314,8 @@
     "selectCheckOut": "Select check-out date",
     "selectCheckIn": "Select check-in date",
     "loadingFailed": "Couldn't load the calendar. Try again",
-    "weekdays": "Sun,Mon,Tue,Wed,Thu,Fri,Sat"
+    "weekdays": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
+    "deadline": "Bookings close at 23:59 Japan time on the day before check-in."
   },
   "booking": {
     "title": "Your booking",
@@ -424,6 +425,7 @@
     "internal": "Something went wrong. Please try again later",
     "checkout_failed": "We could not prepare the payment. Please try again shortly",
     "invalid_json": "The request was malformed",
+    "too_late": "Bookings for this check-in date closed at 23:59 Japan time the day before. Please choose a later date",
     "booking_closed": "Direct booking isn't open right now. Please contact us about your stay",
     "max_nights": "Stays from this date can be up to {maxNights, plural, one {# night} other {# nights}}",
     "no_check_in": "Check-in isn't available on this date. Please choose another day",

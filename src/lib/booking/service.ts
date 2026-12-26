@@ -12,7 +12,7 @@ import {
 import { normalizePolicy } from "@/lib/cancellation";
 import { getChannelAdapter } from "@/lib/channel-sync";
 import { knowsAvailability, releaseExpiredHolds, verifyBeforeCheckout } from "@/lib/channel-sync/service";
-import { eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
+import { eachNight, firstCheckIn, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
 import {
@@ -364,18 +364,19 @@ export type ConfirmOutcome = {
     | "already_confirmed"
     /** 他の予約と重なって不成立。支払いは返金待ち */
     | "conflict"
-    /** 到着日を過ぎてから支払われたため不成立。支払いは返金待ち */
+    /** 予約の締め切りを過ぎてから支払われたため不成立。支払いは返金待ち */
     | "not_completed"
     /** 先に取り消されていた */
     | "not_confirmable";
   booking: Booking;
 };
 
-/** 到着日の深夜の手続きに備え、翌日の午前3時までは到着日とみなす */
-const ARRIVAL_GRACE_MS = 3 * 3600_000;
+/** 締め切り（宿泊日の前日）までに始まった手続きを待つ時間。日付が変わってからの支払いと、支払いの通知の遅れに備える */
+const DEADLINE_GRACE_MS = 3 * 3600_000;
 
-export function arrivalPassed(booking: Pick<Booking, "checkIn">, now = new Date()): boolean {
-  return booking.checkIn < todayInTokyo(new Date(now.getTime() - ARRIVAL_GRACE_MS));
+/** 支払いが締め切りに間に合わず、もう予約として受けられないか（宿泊日の午前3時から） */
+export function deadlinePassed(booking: Pick<Booking, "checkIn">, now = new Date()): boolean {
+  return booking.checkIn < firstCheckIn(todayInTokyo(new Date(now.getTime() - DEADLINE_GRACE_MS)));
 }
 
 /**
@@ -420,7 +421,7 @@ export async function confirmBookingPayment(
   const nights = eachNight(booking.checkIn, booking.checkOut);
   // 連携先（Beds24）に登録済みなら、連携先の空室は自分の予約で埋まっているため、条件に入れない
   const registered = booking.externalBookingId != null;
-  const late = !registered && arrivalPassed(booking, now);
+  const late = !registered && deadlinePassed(booking, now);
   const inChannel = mayExistInChannel(booking);
   // 連携先の取消が済むまでは、サイトでも閉じておく
   const closed = inChannel ? { isAvailable: false } : {};

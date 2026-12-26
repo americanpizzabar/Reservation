@@ -15,10 +15,10 @@ import { cancelInChannel, channelPayload, mayExistInChannel } from "./channel";
 import { MAIL_RETRY_MS, needsPostConfirmation, runPostConfirmation } from "./post-confirm";
 import { settleRefund } from "./refund";
 import {
-  arrivalPassed,
   CONFLICT_CANCELLATION_REASON,
   CONFLICT_RELEASED_REASON,
   confirmBookingPayment,
+  deadlinePassed,
   ensureInventoryRows,
   getBookingById,
   NOT_COMPLETED_REASON,
@@ -255,8 +255,8 @@ async function registerThenConfirm(booking: Booking, property: Property, adapter
   if (payment.status !== "authorized" && payment.status !== "captured") {
     return { state: "requires_payment", booking, newlyConfirmed: false };
   }
-  if (!booking.externalBookingId && arrivalPassed(booking, now)) {
-    return closeUnconfirmed(booking, property, payment, "not_completed", "到着日を過ぎてから支払われました");
+  if (!booking.externalBookingId && deadlinePassed(booking, now)) {
+    return closeUnconfirmed(booking, property, payment, "not_completed", "予約の締め切りを過ぎてから支払われました");
   }
   if (isOverdue(booking, payment, now)) {
     return closeUnconfirmed(booking, property, payment, "not_completed", "時間内に連携先へ登録できませんでした");
@@ -326,7 +326,7 @@ async function confirmCaptured(booking: Booking, property: Property, payment: Ex
     case "conflict":
     case "not_completed": {
       const late = outcome.status === "not_completed";
-      const message = `${booking.bookingCode}: 予約は成立しませんでした（${late ? "到着日を過ぎてから支払われました" : "手続き中に日程が埋まりました"}）。全額を返金します`;
+      const message = `${booking.bookingCode}: 予約は成立しませんでした（${late ? "予約の締め切りを過ぎてから支払われました" : "手続き中に日程が埋まりました"}）。全額を返金します`;
       await writeSyncLog({ propertyId: property.id, provider: property.syncProvider, syncType: "push_booking", status: "error", message });
       const refund = await settleRefund(outcome.booking);
       if (outcome.booking.channelPushStatus === "cancel_pending") await cancelInChannel(booking.id);

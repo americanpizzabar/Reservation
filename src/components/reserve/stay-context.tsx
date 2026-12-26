@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQuote, type QuoteResponse } from "@/components/booking/use-quote";
 import { useToday } from "@/components/reserve/use-today";
 import { usePathname } from "@/i18n/navigation";
-import { isISODate, todayInTokyo } from "@/lib/dates";
+import { firstCheckIn, isISODate, todayInTokyo } from "@/lib/dates";
 
 /** 公開中の物件のうち、予約UIで使う項目（サーバーから渡す） */
 export type StayHouse = {
@@ -50,12 +50,12 @@ function clampGuests(adults: number, children: number, max: number): [number, nu
 
 /** URL（共有リンク）→ sessionStorage（言語切替・再読み込み）の順に前回の選択を復元 */
 function restore(maxGuests: number): StaySelection | null {
-  const today = todayInTokyo();
+  const earliest = firstCheckIn(todayInTokyo());
   const parse = (get: (key: string) => string | null | undefined): StaySelection | null => {
     const checkIn = get("checkIn") ?? "";
     const checkOut = get("checkOut") ?? "";
     const adultsRaw = get("adults");
-    const valid = isISODate(checkIn) && checkIn >= today;
+    const valid = isISODate(checkIn) && checkIn >= earliest;
     if (!valid && !adultsRaw) return null;
     const [adults, children] = clampGuests(Number(adultsRaw ?? 2), Number(get("children") ?? 0), maxGuests);
     return {
@@ -117,15 +117,18 @@ export function StayProvider({ house: rendered, children }: { house: StayHouse; 
   // ページを移動したら予約パネルを閉じる
   useEffect(() => setPanelOpen(false), [pathname]);
 
-  const quote = useQuote({
-    slug: house.slug,
-    checkIn: hidden ? null : stay.checkIn,
-    checkOut: hidden ? null : stay.checkOut,
-    adults: stay.adults,
-    children: stay.children,
-    purpose: "stay",
-    addons: [],
-  });
+  const quote = useQuote(
+    {
+      slug: house.slug,
+      checkIn: hidden ? null : stay.checkIn,
+      checkOut: hidden ? null : stay.checkOut,
+      adults: stay.adults,
+      children: stay.children,
+      purpose: "stay",
+      addons: [],
+    },
+    today,
+  );
 
   const setRange = useCallback((checkIn: string | null, checkOut: string | null) => {
     setStay((s) => (s.checkIn === checkIn && s.checkOut === checkOut ? s : { ...s, checkIn, checkOut }));

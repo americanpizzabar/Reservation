@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvailabilityCalendar } from "@/components/reserve/availability-calendar";
 import { useStay } from "@/components/reserve/stay-context";
+import { useToday } from "@/components/reserve/use-today";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Textarea } from "@/components/ui/field";
 import { Stepper } from "@/components/ui/stepper";
@@ -87,6 +88,8 @@ export function BookFlow(props: Props) {
   const [agree, setAgree] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<number, Partial<Record<keyof GuestFormState, string>>>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  /** 決済に進もうとして、選んだ日程が断られた理由（日程を選び直すまで表示する） */
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkout, setCheckout] = useState<CheckoutData | null>(null);
   /** 入力中に表示していた合計。決済に進むときの再計算で変わったときだけ入る */
@@ -100,11 +103,14 @@ export function BookFlow(props: Props) {
     .filter((a) => (addonQty[a.id] ?? 0) > 0)
     .map((a) => ({ addonId: a.id, quantity: addonQty[a.id] }));
 
-  const quote = useQuote({ slug: props.slug, ...stay, addons: selectedAddons });
+  const today = useToday(props.today);
+  const quote = useQuote({ slug: props.slug, ...stay, addons: selectedAddons }, `${today} ${refusal ?? ""}`);
   const q = quote.data;
   const ready = Boolean(stay.checkIn && stay.checkOut);
   const closed = props.state === "closed";
   const quoteError = ready && q?.error ? errorMessageArgs(q.error) : null;
+  /** 選んだ日程の見積りを出せない理由 */
+  const problem = quoteError ? t(`errors.${quoteError[0]}`, quoteError[1]) : ready && quote.failed && !q ? t("booking.errorGeneric") : null;
 
   // 宿泊者数に合わせて名簿フォームの数を調整
   useEffect(() => {
@@ -224,9 +230,12 @@ export function BookFlow(props: Props) {
           const field: keyof GuestFormState = String(data.error).startsWith("passport_") && data.error !== "passport_required" ? "passportUploadToken" : "passportNumber";
           setFieldErrors((prev) => ({ ...prev, [idx]: { ...prev[idx], [field]: errorText(data.error) } }));
         }
-        setFormError(errorText(data.error, data.details));
-        // 手続き中に空室や条件が変わった場合は、日程の選び直しへ戻る
-        if (["unavailable", "min_nights", "max_nights", "no_check_in", "no_check_out"].includes(data.error)) setStep(1);
+        const reason = errorText(data.error, data.details);
+        // 手続き中に空室や条件が変わった場合や、締め切りを過ぎた場合は、日程の選び直しへ戻る
+        if (["unavailable", "min_nights", "max_nights", "no_check_in", "no_check_out", "past_date", "too_late"].includes(data.error)) {
+          setRefusal(reason);
+          setStep(1);
+        } else setFormError(reason);
         return;
       }
       const created = data as CheckoutData;
@@ -345,17 +354,32 @@ export function BookFlow(props: Props) {
                   <h2 id="book-dates" className="h-sub">
                     {t("booking.datesTitle")}
                   </h2>
+                  {refusal ? (
+                    <p className="notice mt-4 max-w-[40em] text-base text-alert" role="alert">
+                      {refusal}
+                    </p>
+                  ) : null}
                   <div className="-mx-5 mt-6 border-y border-rule bg-surface px-3 py-6 sm:mx-0 sm:border-x sm:p-7">
                     <AvailabilityCalendar
                       slug={props.slug}
-                      today={props.today}
+                      today={today}
                       checkIn={stay.checkIn}
                       checkOut={stay.checkOut}
-                      onChange={(checkIn, checkOut) => setStay((s) => ({ ...s, checkIn, checkOut }))}
+                      onChange={(checkIn, checkOut) => {
+                        // チェックアウト日も選び終えてから消す（途中で消すと、カレンダーの位置が動いて押し間違える）
+                        if (checkOut || !checkIn) setRefusal(null);
+                        setStay((s) => ({ ...s, checkIn, checkOut }));
+                      }}
                       minNightsDefault={props.minNightsDefault}
                       initialMonth={props.initialMonth}
                     />
                   </div>
+                  {/* 広い画面では、右のご予約内容に同じ文が見えている */}
+                  {problem && !refusal ? (
+                    <p className="notice mt-4 text-base text-alert lg:sr-only" role="alert">
+                      {problem}
+                    </p>
+                  ) : null}
                 </section>
                 <div className="grid gap-14 md:grid-cols-2 md:gap-10">
                   <section aria-labelledby="book-guests">
@@ -447,6 +471,7 @@ export function BookFlow(props: Props) {
                   disabled={closed || !ready || !q?.ok || quote.loading}
                   onClick={() => {
                     setFormError(null);
+                    setRefusal(null);
                     setStep(2);
                   }}
                 >
@@ -508,7 +533,7 @@ export function BookFlow(props: Props) {
                   </div>
                 </div>
                 {formError ? (
-                  <p className="text-base text-alert" role="alert">
+                  <p className="notice text-base text-alert" role="alert">
                     {formError}
                   </p>
                 ) : null}
@@ -573,7 +598,7 @@ export function BookFlow(props: Props) {
                       </ul>
                     ) : null}
                     {formError ? (
-                      <p className="text-base text-alert" role="alert">
+                      <p className="notice text-base text-alert" role="alert">
                         {formError}
                       </p>
                     ) : null}
@@ -616,21 +641,16 @@ export function BookFlow(props: Props) {
                     .join(locale === "ja" ? "・" : ", ")}
                 </p>
                 <div className={cn("mt-4 border-t border-rule pt-4 transition-opacity", quote.loading && step !== 3 && "opacity-50")}>
-                  {!ready ? (
+                  {!ready || (step === 1 && refusal) ? (
                     <p className="text-[0.95rem] leading-7 text-soft">{t("booking.chooseDatesHint")}</p>
-                  ) : quoteError && step !== 3 ? (
-                    <p className="text-base text-alert" role="alert">
-                      {t(`errors.${quoteError[0]}`, quoteError[1])}
+                  ) : problem && step !== 3 ? (
+                    <p className="notice text-base text-alert" role={step === 1 ? undefined : "alert"}>
+                      {problem}
                     </p>
                   ) : breakdown ? (
                     <PriceSummary breakdown={breakdown} locale={locale} savings={step === 3 ? undefined : q?.directSavings} />
                   ) : null}
                 </div>
-                {step === 1 && formError ? (
-                  <p className="mt-4 text-base text-alert" role="alert">
-                    {formError}
-                  </p>
-                ) : null}
               </div>
             </div>
           </aside>

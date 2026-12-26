@@ -1,7 +1,7 @@
 /** 規約類の本文（運営者情報は物件データから差し込み） */
 export type LegalDoc = "terms" | "privacy" | "commerce";
 export const LEGAL_DOCS: LegalDoc[] = ["terms", "privacy", "commerce"];
-export const LEGAL_UPDATED = "2026-12-01";
+export const LEGAL_UPDATED = "2026-12-27";
 
 export type Operator = { name: string; address: string | null; phone: string | null; representative: string | null; email: string | null };
 type Section = { heading: string; body: string[] };
@@ -24,6 +24,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator, opts: 
             ["販売価格", "予約画面に表示する金額（消費税込）"],
             ["商品代金以外の必要料金", "宿泊税等の公租公課（該当する場合・予約画面に表示）、インターネット接続料金"],
             ["お支払方法", "クレジットカード（Visa / Mastercard / American Express / JCB 等）、Apple Pay、Google Pay"],
+            ["お申し込みの期限", "チェックイン日の前日23時59分（日本時間）まで"],
             ["お支払時期", "予約手続き完了時に即時決済されます"],
             ["役務の提供時期", "予約時に指定された宿泊日（チェックイン時刻以降）"],
             ["キャンセル・返金", "ご利用案内に記載のキャンセル規定に基づき、決済に使用した支払方法へ返金いたします"],
@@ -37,6 +38,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator, opts: 
             ["Price", "As shown on the booking page (consumption tax included)"],
             ["Additional fees", "Accommodation tax where applicable (shown before payment); internet connection fees"],
             ["Payment methods", "Credit cards (Visa, Mastercard, American Express, JCB, etc.), Apple Pay, Google Pay"],
+            ["Booking deadline", "23:59 Japan time on the day before the check-in date"],
             ["Payment timing", "Charged immediately when the reservation is completed"],
             ["Service delivery", "On the reserved dates (from the check-in time)"],
             ["Cancellations & refunds", "Refunded to the original payment method under the cancellation terms in the stay guide"],
@@ -77,7 +79,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator, opts: 
     ? {
         intro: `本規約は、${op.name}（以下「当社」）が本サイトを通じて提供する宿泊施設「LUMINA FUJI」のご宿泊およびスタジオ・ショールーム利用（以下「本サービス」）の利用条件を定めるものです。`,
         sections: [
-          { heading: "第1条（予約の成立）", body: ["宿泊契約は、お客様が予約手続きおよび決済を完了し、本サイト上に予約確定画面が表示された時点で成立します。"] },
+          { heading: "第1条（予約の成立）", body: ["宿泊契約は、お客様が予約手続きおよび決済を完了し、本サイト上に予約確定画面が表示された時点で成立します。", "予約の受付は、チェックイン日の前日23時59分（日本時間）までとします。"] },
           { heading: "第2条（料金）", body: ["料金は予約画面に表示する金額（消費税込）とし、宿泊税等が課される場合は別途表示します。予約完了時にクレジットカード等で全額をお支払いいただきます。"] },
           { heading: "第3条（宿泊者名簿）", body: ["法令に基づき、宿泊者全員の氏名・住所・職業等をご提出いただきます。日本国内に住所を有しない外国籍の方は、旅券番号および旅券の写しのご提出が必要です。ご提出いただけない場合はご宿泊をお断りすることがあります。"] },
           { heading: "第4条（キャンセル）", body: ["お客様都合によるキャンセルは、本サイトのご利用案内に記載のキャンセル規定に従い返金額を算定し、決済に使用した支払方法へ返金します。"] },
@@ -91,7 +93,7 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator, opts: 
     : {
         intro: `These terms govern stays at LUMINA FUJI and its studio and showroom use ("Service"), provided by ${op.name} ("we") through this site.`,
         sections: [
-          { heading: "1. Formation of contract", body: ["A reservation is confirmed when you complete the booking and payment and the confirmation screen is displayed."] },
+          { heading: "1. Formation of contract", body: ["A reservation is confirmed when you complete the booking and payment and the confirmation screen is displayed.", "Bookings are accepted until 23:59 Japan time on the day before the check-in date."] },
           { heading: "2. Charges", body: ["Prices are as shown on the booking page (consumption tax included); accommodation tax is shown separately where applicable. The full amount is charged at booking."] },
           { heading: "3. Guest registry", body: ["Japanese law requires the name, address and occupation of every guest. Foreign nationals without an address in Japan must provide their passport number and a copy of their passport. We may refuse the stay if this information is not provided."] },
           { heading: "4. Cancellations", body: ["Refunds for cancellations by the guest are calculated under the cancellation terms in the stay guide on this site and returned to the original payment method."] },

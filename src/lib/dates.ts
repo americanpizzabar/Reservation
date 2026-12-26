@@ -56,6 +56,14 @@ export function todayInTokyo(now: Date = new Date()): ISODate {
   return tokyoFormatter.format(now);
 }
 
+/**
+ * 予約できるいちばん早いチェックイン日。予約の締め切りは、宿泊日の前日 23:59（日本時間）。
+ * 変えるときは、サイトの文章（messages の deadline・too_late、src/content/faq.ts、src/lib/legal-content.ts）も合わせる
+ */
+export function firstCheckIn(today: ISODate): ISODate {
+  return addDays(today, 1);
+}
+
 export function monthKey(value: ISODate): string {
   return value.slice(0, 7);
 }

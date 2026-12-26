@@ -4,7 +4,7 @@ import { cache } from "react";
 import { getDb } from "@/db/client";
 import { addons, dailyInventoryRates, properties, propertyMedia, type Addon, type Property, type PropertyMedia } from "@/db/schema";
 import { isAllowedMediaUrl } from "@/lib/admin/validation";
-import { addDays, todayInTokyo, type ISODate } from "@/lib/dates";
+import { addDays, firstCheckIn, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env } from "@/lib/env";
 import { effectiveMinNights, nightStatus, priceForNight, type InventoryRowLike, type NightRateInput, type PricingSettings } from "@/lib/pricing";
 
@@ -123,6 +123,7 @@ export function toInventoryLike(row: InventoryRow): InventoryRowLike {
 
 export type CalendarDay = {
   date: ISODate;
+  /** past：過ぎた日と、受付を締め切った今日 */
   status: "available" | "unavailable" | "past";
   price: number | null;
   basePrice: number | null;
@@ -138,13 +139,13 @@ export type CalendarDay = {
 export async function buildPublicCalendar(property: Property, from: ISODate, to: ISODate): Promise<CalendarDay[]> {
   const rows = await getInventoryRows(property.id, from, to);
   const settings = pricingSettings(property);
-  const today = todayInTokyo();
+  const first = firstCheckIn(todayInTokyo());
   const now = new Date();
   const days: CalendarDay[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const row = rows.get(d);
     const minNights = effectiveMinNights(row, property.minNightsDefault);
-    if (d < today) {
+    if (d < first) {
       days.push({ date: d, status: "past", price: null, basePrice: null, minNights });
       continue;
     }

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BookFlow, type AddonView } from "@/components/booking/book-flow";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
-import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
+import { diffDays, firstCheckIn, isISODate, todayInTokyo } from "@/lib/dates";
 import { env, isR2Enabled, isStripeEnabled } from "@/lib/env";
 import { photoUrl } from "@/content/photos";
 import { BOOKING_WINDOW_DAYS } from "@/lib/pricing";
@@ -38,7 +38,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
   const today = todayInTokyo();
   const t = await getTranslations();
 
-  const checkIn = typeof sp.checkIn === "string" && isISODate(sp.checkIn) && sp.checkIn >= today ? sp.checkIn : null;
+  const checkIn = typeof sp.checkIn === "string" && isISODate(sp.checkIn) && sp.checkIn >= firstCheckIn(today) ? sp.checkIn : null;
   const checkOut =
     checkIn && typeof sp.checkOut === "string" && isISODate(sp.checkOut) && diffDays(checkIn, sp.checkOut) > 0 ? sp.checkOut : null;
   // 予約が重なって選び直すとき（日程は選ばず、希望していた月を開く）

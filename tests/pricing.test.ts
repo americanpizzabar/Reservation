@@ -180,6 +180,8 @@ describe("nightStatus / validateStay", () => {
   it("validates dates, guests, minimum nights and availability", () => {
     expect(validateStay({ ...base, checkIn: "2027-01-10", checkOut: "2027-01-10" })).toEqual({ code: "invalid_dates" });
     expect(validateStay({ ...base, checkIn: "2026-12-31", checkOut: "2027-01-02" })).toEqual({ code: "past_date" });
+    expect(validateStay({ ...base, checkIn: "2027-01-01", checkOut: "2027-01-03" })).toEqual({ code: "too_late" });
+    expect(validateStay({ ...base, checkIn: "2027-01-02", checkOut: "2027-01-04" })).toBeNull();
     expect(validateStay({ ...base, checkIn: "2028-01-10", checkOut: "2028-01-12" })).toMatchObject({ code: "too_far" });
     expect(validateStay({ ...base, checkIn: "2027-01-10", checkOut: "2027-02-20" })).toMatchObject({ code: "too_long" });
     expect(validateStay({ ...base, adults: 5, children: 2, checkIn: "2027-01-10", checkOut: "2027-01-12" })).toEqual({

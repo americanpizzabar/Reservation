@@ -6,7 +6,7 @@
  *   - Airbnb等から同期した synced_price があれば BasePrice として採用
  *   - キャッシュが無い／期限切れの日は曜日別デフォルト単価（平日・週末/祝前日）を BasePrice とする
  */
-import { diffDays, eachNight, isISODate, type ISODate } from "./dates";
+import { diffDays, eachNight, firstCheckIn, isISODate, type ISODate } from "./dates";
 import { isPeakNight } from "./holidays";
 
 /** 消費税10%（円未満は切り捨て）。小数の誤差で1円ずれないよう、整数の割り算で求める */
@@ -269,6 +269,8 @@ export function nightStatus(row: InventoryRowLike | undefined, now: Date, ignore
 export type StayValidationError =
   | { code: "invalid_dates" }
   | { code: "past_date" }
+  /** 宿泊日の前日までの締め切りを過ぎている */
+  | { code: "too_late" }
   | { code: "too_far"; maxDays: number }
   | { code: "too_long"; maxNights: number }
   | { code: "min_nights"; minNights: number }
@@ -296,6 +298,7 @@ export function validateRequest(input: StayRequest): StayValidationError | null 
   const nights = diffDays(input.checkIn, input.checkOut);
   if (!(nights > 0)) return { code: "invalid_dates" };
   if (input.checkIn < input.today) return { code: "past_date" };
+  if (input.checkIn < firstCheckIn(input.today)) return { code: "too_late" };
   if (diffDays(input.today, input.checkIn) > BOOKING_WINDOW_DAYS) return { code: "too_far", maxDays: BOOKING_WINDOW_DAYS };
   if (nights > MAX_STAY_NIGHTS) return { code: "too_long", maxNights: MAX_STAY_NIGHTS };
   if (input.adults < 1 || input.adults + input.children > input.maxGuests) {

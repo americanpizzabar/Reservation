@@ -198,6 +198,13 @@ html:lang(ja) .font-display {
     line-height: 2;
     word-break: auto-phrase;
   }
+  /* 理由やお知らせの短い文：語の途中や、最後の1文字だけで折り返さない */
+  .notice {
+    text-wrap: pretty;
+  }
+  html:lang(ja) .notice {
+    word-break: auto-phrase;
+  }
   .label {
     font-size: 0.875rem;
     line-height: 1.5;

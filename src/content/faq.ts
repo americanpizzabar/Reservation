@@ -55,6 +55,13 @@ export function faqItems(p: Property, locale: string): FaqItem[] {
         : "Yes. There is a four-burner gas hob, an oven, a dishwasher and a rice cooker, along with pots, tableware, oil, salt and pepper. Please bring your own ingredients.",
     },
     {
+      id: "deadline",
+      q: ja ? "予約はいつまでできますか？" : "How late can we book?",
+      a: ja
+        ? "ご宿泊日の前日23:59（日本時間）まで承ります。当日のご予約はお受けしていません。"
+        : "Until 23:59 Japan time on the day before you arrive. We don't take same-day bookings.",
+    },
+    {
       id: "price",
       q: ja ? "表示料金のほかに費用はかかりますか？" : "Are there any extra charges?",
       a: ja

@@ -69,13 +69,13 @@ export function StaySummary({ className, hideAction = false }: { className?: str
             <p className="mt-3 text-[0.95rem] leading-7 text-soft">{t("reserve.pickDates")}</p>
           </>
         ) : error ? (
-          <p className="text-base text-alert" role="alert">
+          <p className="notice text-base text-alert" role="alert">
             {t(`errors.${error[0]}`, error[1])}
           </p>
         ) : q ? (
           <PriceSummary breakdown={q.breakdown} locale={locale} savings={q.directSavings} />
         ) : quote.failed ? (
-          <p className="text-base text-alert">{t("booking.errorGeneric")}</p>
+          <p className="notice text-base text-alert">{t("booking.errorGeneric")}</p>
         ) : null}
       </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PriceBreakdown, StayValidationError } from "@/lib/pricing";
 
 export type QuoteRequest = {
@@ -22,17 +22,21 @@ export type QuoteResponse = {
   directSavings: number;
 };
 
-/** 日程・人数・オプションの変更に追従して見積りを取得 */
-export function useQuote(req: QuoteRequest) {
+/** 日程・人数・オプションの変更に追従して見積りを取得。recheck（日本時間の今日など）が変わったときも、まだ受け付けられるかを確かめ直す */
+export function useQuote(req: QuoteRequest, recheck: string) {
   const [data, setData] = useState<QuoteResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const key = JSON.stringify(req);
+  /** data がどの依頼への答えか */
+  const answered = useRef<string | null>(null);
 
   useEffect(() => {
     const r = JSON.parse(key) as QuoteRequest;
     if (!r.checkIn || !r.checkOut) {
       setData(null);
+      setLoading(false);
+      setFailed(false);
       return;
     }
     const controller = new AbortController();
@@ -48,8 +52,13 @@ export function useQuote(req: QuoteRequest) {
         });
         if (!res.ok) throw new Error(String(res.status));
         setData((await res.json()) as QuoteResponse);
+        answered.current = key;
       } catch (error) {
-        if ((error as Error).name !== "AbortError") setFailed(true);
+        if ((error as Error).name !== "AbortError") {
+          setFailed(true);
+          // 前の日程の金額を、いま選んでいる日程のものとして見せない
+          if (answered.current !== key) setData(null);
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -58,7 +67,7 @@ export function useQuote(req: QuoteRequest) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, recheck]);
 
   return { data, loading, failed };
 }

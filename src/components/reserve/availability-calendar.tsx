@@ -16,6 +16,7 @@ import {
   monthStart,
   nightsBetween,
 } from "@/lib/calendar-utils";
+import { firstCheckIn } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 export type CalendarDayData = {
@@ -65,9 +66,11 @@ type CheckoutState = "ok" | "tooShort" | "noCheckOut" | "blocked";
 export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange, minNightsDefault, initialMonth, className }: Props) {
   const t = useTranslations("calendar");
   const locale = useLocale();
-  const [shown, setCursor] = useState(() => monthStart(checkIn ?? initialMonth ?? today));
+  // 今日の分は、前日で受付を締め切っている。月の最後の日には、次の月から表示する
+  const firstDate = firstCheckIn(today);
+  const [shown, setCursor] = useState(() => monthStart(checkIn ?? initialMonth ?? firstDate));
   // 作り置きしたページが前の月のものでも、過ぎた月は表示しない
-  const cursor = shown < monthStart(today) ? monthStart(today) : shown;
+  const cursor = shown < monthStart(firstDate) ? monthStart(firstDate) : shown;
   const [days, setDays] = useState<Map<string, CalendarDayData>>(new Map());
   const loadedMonths = useRef(new Set<string>());
   const [failed, setFailed] = useState(false);
@@ -116,8 +119,8 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
   }, [cursor, visibleMonths, load]);
 
   const isNightAvailable = useCallback(
-    (date: string) => date >= today && date <= lastDate && days.get(date)?.status === "available",
-    [days, today, lastDate],
+    (date: string) => date >= firstDate && date <= lastDate && days.get(date)?.status === "available",
+    [days, firstDate, lastDate],
   );
 
   /** その日にチェックインする場合の最低泊数 */
@@ -196,10 +199,10 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
   const rangeEnd = checkOut ?? (selectingCheckOut && hover && checkoutStateOf(hover) === "ok" ? hover : null);
   /** 空室データがまだ届いていない月（満室と見分けがつくよう、薄く表示して取り消し線は付けない） */
   const isPending = (month: string) =>
-    !failed && monthGrid(month).some((d) => d !== null && d >= today && d <= lastDate && !days.has(d));
+    !failed && monthGrid(month).some((d) => d !== null && d >= firstDate && d <= lastDate && !days.has(d));
   const visibleDates = useMemo(() => visibleMonths.flatMap((m) => monthGrid(m).filter((d): d is string => Boolean(d))), [visibleMonths]);
   const showMinStayLegend = !selectingCheckOut && visibleDates.some((d) => isNightAvailable(d) && minNightsFor(d) > 1);
-  const canPrev = cursor > monthStart(today);
+  const canPrev = cursor > monthStart(firstDate);
   const canNext = addMonthsISO(cursor, 1) < monthStart(lastDate);
 
   const navBtn =
@@ -261,7 +264,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
               {monthGrid(month).map((date, i) => {
                 if (!date) return <span key={`e${i}`} />;
                 const info = days.get(date);
-                const past = date < today || date > lastDate;
+                const past = date < firstDate || date > lastDate || info?.status === "past";
                 const available = !past && info?.status === "available";
                 const booked = !past && info !== undefined && !available;
                 const coState = selectingCheckOut ? checkoutStateOf(date) : null;
@@ -278,17 +281,20 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                 // 空室だが、この日からはチェックインできない（チェックイン不可の日、最低泊数ぶんの連続した空きがない日）
                 const notStartable = available && !startable && !checkoutCandidate;
                 const showMinStayMark = !selectingCheckOut && available && startable && nightMin > 1 && !isStart;
-                const reason = tooShort
-                  ? t("minNights", { count: checkInMinNights })
-                  : noCheckOut
-                    ? t("noCheckOut")
-                    : notStartable
-                      ? info?.noCheckIn || nightMin === 1
-                        ? t("noCheckIn")
-                        : t("minStayBlocked", { count: nightMin })
-                      : showMinStayMark
-                        ? t("minNights", { count: nightMin })
-                        : undefined;
+                const reason =
+                  date === today
+                    ? t("deadline")
+                    : tooShort
+                      ? t("minNights", { count: checkInMinNights })
+                      : noCheckOut
+                        ? t("noCheckOut")
+                        : notStartable
+                          ? info?.noCheckIn || nightMin === 1
+                            ? t("noCheckIn")
+                            : t("minStayBlocked", { count: nightMin })
+                          : showMinStayMark
+                            ? t("minNights", { count: nightMin })
+                            : undefined;
                 const [before, after] = longDateAround(date, locale);
                 const status = isStart ? t("checkInDay") : isEnd ? t("checkOutDay") : available ? t("available") : booked ? t("unavailable") : "";
                 return (
@@ -362,6 +368,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
           </button>
         ) : null}
       </div>
+      <p className="notice mt-4 text-sm leading-6 text-faint">{t("deadline")}</p>
     </div>
   );
 }

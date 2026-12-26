@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Dialog } from "radix-ui";
 import { useRef } from "react";
+import { errorMessageArgs } from "@/components/booking/use-quote";
 import { Price } from "@/components/site/currency";
 import { buttonVariants } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
@@ -21,6 +22,7 @@ export function ReserveSheet() {
   const opener = useRef<HTMLElement | null>(null);
   if (!ctx || ctx.hidden) return null;
   const { house, stay, ready, canBook, quote, bookHref, setRange, panelOpen, setPanelOpen } = ctx;
+  const error = quote.data?.error ? errorMessageArgs(quote.data.error) : null;
 
   return (
     <Dialog.Root open={panelOpen} onOpenChange={setPanelOpen}>
@@ -75,6 +77,8 @@ export function ReserveSheet() {
                   <Price amount={quote.data.breakdown.grandTotal} locale={locale} inline className="text-lg font-medium text-fg" />
                   <p className="text-sm text-faint">{t("reserve.totalFor", { count: nightsBetween(stay.checkIn!, stay.checkOut!) })}</p>
                 </>
+              ) : ready && !quote.loading && (error || quote.failed) ? (
+                <p className="notice text-sm leading-5 text-alert">{error ? t(`errors.${error[0]}`, error[1]) : t("booking.errorGeneric")}</p>
               ) : (
                 <p className="text-sm leading-6 text-soft">{ready ? t("common.loading") : t("reserve.pickDatesShort")}</p>
               )}
