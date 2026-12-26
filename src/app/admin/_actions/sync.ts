@@ -44,5 +44,7 @@ export async function runMaintenanceAction(_prev: ActionResult): Promise<ActionR
   await requireAdmin();
   const r = await runMaintenance();
   refresh();
-  return ok(`仮ロック解放 ${r.released}件 / PaymentIntent取消 ${r.cancelledIntents}件 / 画像削除 ${r.deletedImages}件 / 名簿匿名化 ${r.anonymizedGuests}名`);
+  const summary = `仮押さえの解放 ${r.released}件 / 支払われなかった決済の取消 ${r.cancelledIntents}件 / 画像の削除 ${r.deletedImages}件 / 名簿の匿名化 ${r.anonymizedGuests}名`;
+  if (r.failures.length) return fail(`一部の作業に失敗しました（${r.failures.join("、")}）。時間をおいてもう一度お試しください — ${summary}`);
+  return r.pendingRefunds ? fail(`まだ返金できていない予約が ${r.pendingRefunds}件あります。「予約」で内容を確かめてください — ${summary}`) : ok(summary);
 }

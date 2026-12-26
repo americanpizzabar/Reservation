@@ -24,15 +24,16 @@ describe("isAllowedMediaUrl", () => {
   afterEach(() => {
     delete process.env.R2_PUBLIC_BASE_URL;
   });
-  it("allows site paths, R2 and Unsplash only", () => {
-    expect(isAllowedMediaUrl("/placeholders/fuji-day.svg")).toBe(true);
+  it("allows site paths and the configured R2 host only", () => {
+    expect(isAllowedMediaUrl("/images/fuji/view.jpg")).toBe(true);
     expect(isAllowedMediaUrl("//evil.example.com/x.jpg")).toBe(false);
-    expect(isAllowedMediaUrl("https://pub-123.r2.dev/a.jpg")).toBe(true);
-    expect(isAllowedMediaUrl("https://images.unsplash.com/photo-1")).toBe(true);
-    expect(isAllowedMediaUrl("https://evil.example.com/x.jpg")).toBe(false);
-    expect(isAllowedMediaUrl("http://pub-123.r2.dev/a.jpg")).toBe(false);
+    expect(isAllowedMediaUrl("/\\evil.example.com/x.jpg")).toBe(false);
+    expect(isAllowedMediaUrl("https://pub-123.r2.dev/a.jpg")).toBe(false);
     process.env.R2_PUBLIC_BASE_URL = "https://media.lumina.example";
     expect(isAllowedMediaUrl("https://media.lumina.example/p/a.jpg")).toBe(true);
+    expect(isAllowedMediaUrl("http://media.lumina.example/p/a.jpg")).toBe(false);
+    expect(isAllowedMediaUrl("https://media.lumina.example.evil.com/a.jpg")).toBe(false);
+    expect(isAllowedMediaUrl("https://pub-123.r2.dev/a.jpg")).toBe(false);
   });
 });
 

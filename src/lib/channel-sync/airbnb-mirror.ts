@@ -1,5 +1,5 @@
 import "server-only";
-import { addDays, addMonths, diffDays, eachNight, firstOfMonth, type ISODate } from "@/lib/dates";
+import { addDays, addMonths, diffDays, eachNight, firstOfMonth, isISODate, type ISODate } from "@/lib/dates";
 import { env } from "@/lib/env";
 import {
   ChannelSyncError,
@@ -19,7 +19,7 @@ import {
  *  - AIRBNB_PRICE_STRATEGY=calendar : PdpAvailabilityCalendar で空き状況・最低泊数（価格は取得できた場合のみ）
  *  - AIRBNB_PRICE_STRATEGY=sampling : calendar + 直近N日を StaysPdpSections の見積りで価格サンプリング
  *  - AIRBNB_PRICE_STRATEGY=feed     : AIRBNB_PRICE_FEED_URL の JSON を取り込む（最も安定・推奨）
- * いずれも失敗時は例外を投げ、同期サービス側で「直近キャッシュ維持＋デフォルト単価」にフォールバックする。
+ * いずれも失敗時は例外を投げ、同期サービス側で「最後に取り込んだ料金（3日間）→ デフォルト単価」の順に切り替える。
  * ※ Airbnb の内部API利用は同社規約上のリスクを伴います。運用前に必ずご判断ください（Phase 1.5 で Beds24 推奨）。
  */
 const AIRBNB_ORIGIN = "https://www.airbnb.com";
@@ -180,26 +180,36 @@ async function fetchPriceFeed(listingId: string, from: ISODate, to: ISODate): Pr
   const json = (await res.json()) as
     | { currency?: string; cleaningFee?: number; days?: unknown[] }
     | unknown[];
+  const currency = (Array.isArray(json) ? null : json.currency?.trim().toUpperCase()) || "JPY";
+  if (currency !== "JPY") throw new ChannelSyncError(`価格フィードの通貨が ${currency} です（日本円だけに対応しています）`, "airbnb_mirror", false);
   const rawDays = Array.isArray(json) ? json : (json.days ?? []);
   const days: ChannelDailyRate[] = [];
   for (const raw of rawDays) {
     if (!raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>;
-    const date = String(r.date ?? "");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) continue;
+    const { date } = r;
+    if (!isISODate(date) || date < from || date > to) continue;
     days.push({
       date,
       price: parsePriceString(r.price),
       available: typeof r.available === "boolean" ? r.available : null,
-      minNights: typeof r.minNights === "number" ? r.minNights : null,
+      minNights: Number.isInteger(r.minNights) && Number(r.minNights) > 0 ? Number(r.minNights) : null,
     });
   }
   return {
-    currency: Array.isArray(json) ? "JPY" : (json.currency ?? "JPY"),
+    currency,
     cleaningFee: Array.isArray(json) ? null : (parsePriceString(json.cleaningFee) ?? null),
     days,
     warnings: days.length === 0 ? ["価格フィードに対象期間のデータがありません"] : [],
   };
+}
+
+/** 滞在する夜の空室を調べる。空室と確かめたことにするのは全泊が分かったときだけ（1泊でも埋まっていれば、満室と確かめられる） */
+function checkNights(days: ChannelDailyRate[], checkIn: ISODate, checkOut: ISODate) {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const nights = eachNight(checkIn, checkOut).map((date) => byDate.get(date));
+  const available = nights.every((d) => d?.available !== false);
+  return { nights, available, verified: !available || nights.every((d) => d?.available === true) };
 }
 
 export class AirbnbMirrorAdapter implements ChannelSyncAdapter {
@@ -256,16 +266,14 @@ export class AirbnbMirrorAdapter implements ChannelSyncAdapter {
   async verifyRealTimeQuote(listingId: string, checkIn: ISODate, checkOut: ISODate, guests: number): Promise<ChannelQuoteResult> {
     if (env.airbnb.priceStrategy === "feed") {
       const feed = await fetchPriceFeed(listingId, checkIn, addDays(checkOut, -1));
-      const nights = eachNight(checkIn, checkOut);
-      const byDate = new Map(feed.days.map((d) => [d.date, d]));
-      const available = nights.every((d) => byDate.get(d)?.available !== false);
-      const prices = nights.map((d) => byDate.get(d)?.price ?? null);
+      const { nights, available, verified } = checkNights(feed.days, checkIn, checkOut);
+      const prices = nights.map((d) => d?.price ?? null);
       return {
-        verified: true,
+        verified,
         available,
         accommodationTotal: prices.every((p) => p != null) ? prices.reduce<number>((s, p) => s + (p ?? 0), 0) : null,
         cleaningFee: feed.cleaningFee,
-        minNights: byDate.get(checkIn)?.minNights ?? null,
+        minNights: nights[0]?.minNights ?? null,
       };
     }
     if (env.airbnb.pdpHash) {
@@ -282,15 +290,13 @@ export class AirbnbMirrorAdapter implements ChannelSyncAdapter {
     }
     // 価格見積りが使えない場合はカレンダーで空き状況のみ検証
     const days = await fetchCalendarMonths(listingId, checkIn, addDays(checkOut, -1));
-    const byDate = new Map(days.map((d) => [d.date, d]));
-    const nights = eachNight(checkIn, checkOut);
-    const available = nights.every((d) => byDate.get(d)?.available !== false);
+    const { nights, available, verified } = checkNights(days, checkIn, checkOut);
     return {
-      verified: days.length > 0,
+      verified,
       available,
       accommodationTotal: null,
       cleaningFee: null,
-      minNights: byDate.get(checkIn)?.minNights ?? null,
+      minNights: nights[0]?.minNights ?? null,
       message: "calendar-only",
     };
   }

@@ -10,6 +10,8 @@ export const routing = defineRouting({
   defaultLocale: "en",
   localePrefix: "as-needed",
   localeDetection: false,
+  // 言語ごとのURLは、各ページの <link rel="alternate">（lib/seo.ts）で案内する
+  alternateLinks: false,
   localeCookie: { maxAge: 60 * 60 * 24 * 365 },
 });
 

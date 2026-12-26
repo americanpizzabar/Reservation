@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
-import { getDb } from "@/db/client";
-import { bookings, dailyInventoryRates, properties, type Property } from "@/db/schema";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { getDb, runBatch } from "@/db/client";
+import { bookings, properties, type Property } from "@/db/schema";
 import { syncProperty } from "@/lib/channel-sync/service";
-import { todayInTokyo } from "@/lib/dates";
+import { releaseChannelDays } from "@/lib/channel-sync/source";
 import { env, getSiteUrl, isDemoMode } from "@/lib/env";
 import { sign, verifySignature } from "@/lib/signing";
 import {
@@ -84,8 +84,8 @@ export async function saveRoomSettings(property: Property, input: RoomSettingsIn
 }
 
 /**
- * 連携を解除する。Beds24 で閉じていた日は「オーナー休止」として閉じたままにする
- * （ほかの予約サイトで埋まっている日が、解除した途端に空室へ戻らないように）。
+ * 連携を解除する。Beds24 で閉じていた日は「オーナーブロック」として閉じたままにする
+ * （ほかの予約サイトで埋まっている日が、解除した途端に空室へ戻らないように）。料金は、物件に登録した単価に戻す。
  */
 export async function disconnectBeds24(): Promise<{ ok: boolean; message: string }> {
   const db = await getDb();
@@ -98,31 +98,34 @@ export async function disconnectBeds24(): Promise<{ ok: boolean; message: string
       .where(and(inArray(bookings.propertyId, ids), eq(bookings.status, "pending_payment"), isNotNull(bookings.channelPushAttemptedAt)))
       .limit(1);
     if (inProgress.length) return { ok: false, message: "いま確定の手続き中の予約があります。数分後にもう一度お試しください" };
-    const today = todayInTokyo();
-    const upcoming = and(inArray(dailyInventoryRates.propertyId, ids), gte(dailyInventoryRates.date, today));
-    await db.batch([
-      db
-        .update(dailyInventoryRates)
-        .set({ ownerBlocked: true })
-        .where(and(upcoming, eq(dailyInventoryRates.isAvailable, false), isNull(dailyInventoryRates.bookingId))),
-      db
-        .update(dailyInventoryRates)
-        .set({ isAvailable: true, minNights: null, maxNights: null, noCheckIn: false, noCheckOut: false, channelBlackout: false })
-        .where(upcoming),
+    const { close, clear } = releaseChannelDays(db, ids);
+    await runBatch(db, [
+      ...close,
+      ...clear,
       db
         .update(bookings)
         .set({ channelPushStatus: "failed", channelIssue: "Beds24 との連携を解除しました。Beds24 側にこの予約が残っていれば、Beds24 の画面で取り消してください" })
         .where(and(inArray(bookings.propertyId, ids), eq(bookings.channelPushStatus, "cancel_pending"))),
       db
         .update(properties)
-        .set({ syncProvider: "manual", externalPropertyId: null, beds24Settings: null, beds24Status: null, syncedCleaningFee: null, channelSyncRequestedAt: null })
+        .set({
+          syncProvider: "manual",
+          externalPropertyId: null,
+          beds24Settings: null,
+          beds24Status: null,
+          syncedCleaningFee: null,
+          channelSyncRequestedAt: null,
+          // iCal の登録が残っていれば、もう一度取り込めるまで予約を受け付けない
+          lastIcalSyncAt: null,
+          lastRatesSyncAt: null,
+        })
         .where(inArray(properties.id, ids)),
     ]);
   }
   const { token, source } = refreshTokenOf(await getConnection());
   if (source === "db" && token) await revokeRefreshToken(token);
   await clearConnection();
-  return { ok: true, message: "Beds24 との連携を解除しました" };
+  return { ok: true, message: "Beds24 との連携を解除しました。料金は、物件に登録した単価に戻りました" };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -194,6 +194,8 @@ export const dailyInventoryRates = sqliteTable(
     noCheckOut: integer("no_check_out", { mode: "boolean" }).notNull().default(false),
     channelBlackout: integer("channel_blackout", { mode: "boolean" }).notNull().default(false),
     syncedPrice: integer("synced_price"),
+    /** 取り込んだ料金の時刻（更新が止まったまま、古い料金で売り続けないようにするため） */
+    priceSyncedAt: integer("price_synced_at", { mode: "timestamp_ms" }),
     overridePrice: integer("override_price"),
     source: text("source", { enum: RATE_SOURCES }),
     holdBookingId: text("hold_booking_id"),
@@ -280,6 +282,10 @@ export const bookings = sqliteTable(
     status: text("status", { enum: BOOKING_STATUSES }).notNull().default("pending_payment"),
     paymentStatus: text("payment_status", { enum: PAYMENT_STATUSES }).notNull().default("unpaid"),
     refundAmount: integer("refund_amount").notNull().default(0),
+    /** 成立しなかった予約の支払いを全額返金することになった時刻（返金が済むと空に戻す。残っている間は自動でやり直す） */
+    refundPendingSince: integer("refund_pending_since", { mode: "timestamp_ms" }),
+    /** 予約したときのキャンセル規定（あとで物件の規定を変えても、この予約には当時の規定を使う） */
+    cancellationPolicy: text("cancellation_policy", { mode: "json" }).$type<CancellationPolicy>(),
     cancelledAt: integer("cancelled_at", { mode: "timestamp_ms" }),
     cancellationReason: text("cancellation_reason"),
     holdExpiresAt: integer("hold_expires_at", { mode: "timestamp_ms" }),
@@ -298,6 +304,11 @@ export const bookings = sqliteTable(
     specialRequests: text("special_requests"),
     checkinPin: text("checkin_pin"),
     confirmationEmailSentAt: integer("confirmation_email_sent_at", { mode: "timestamp_ms" }),
+    ownerNotifiedAt: integer("owner_notified_at", { mode: "timestamp_ms" }),
+    /** 予約が成立しなかったことをお客様に伝えた時刻 */
+    notCompletedEmailSentAt: integer("not_completed_email_sent_at", { mode: "timestamp_ms" }),
+    /** 手続きをした端末の目印（IPアドレスを元に戻せない形にしたもの）。1人が多くの日程を押さえるのを防ぐためだけに使い、確定したら消す */
+    clientKey: text("client_key"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -362,7 +373,7 @@ export const syncLogs = sqliteTable(
     propertyId: text("property_id"),
     provider: text("provider").notNull(),
     syncType: text("sync_type", {
-      enum: ["rates", "ical_import", "quote_verify", "push_booking", "cancel_booking", "maintenance", "email", "audit"],
+      enum: ["rates", "ical_import", "quote_verify", "push_booking", "cancel_booking", "refund", "maintenance", "email", "audit"],
     }).notNull(),
     status: text("status", { enum: ["success", "warning", "error"] }).notNull(),
     message: text("message"),
@@ -390,6 +401,16 @@ export const inquiries = sqliteTable("inquiries", {
   locale: text("locale").notNull().default("ja"),
   status: text("status", { enum: ["new", "in_progress", "closed"] }).notNull().default("new"),
   createdAt: createdAt(),
+});
+
+/* -------------------------------------------------------------------------- */
+/* rate_limits（回数の制限と、定期処理を行った時刻の目印）                        */
+/*    サーバーが何台あっても合計で数えられるよう、データベースに置く                */
+/* -------------------------------------------------------------------------- */
+export const rateLimits = sqliteTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: integer("reset_at", { mode: "timestamp_ms" }).notNull(),
 });
 
 /* -------------------------------------------------------------------------- */

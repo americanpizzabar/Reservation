@@ -8,6 +8,8 @@ describe("csv", () => {
     expect(csvCell("=HYPERLINK(\"x\")")).toBe(`"'=HYPERLINK(""x"")"`);
     expect(csvCell("+81 90")).toBe("'+81 90");
     expect(csvCell("-1")).toBe("'-1");
+    expect(csvCell("＝SUM(A1)")).toBe("'＝SUM(A1)");
+    expect(csvCell("\n=1+1")).toBe(`"'\n=1+1"`);
     expect(csvCell(-1)).toBe("-1");
     expect(csvCell("a,b")).toBe('"a,b"');
     expect(csvCell("line1\nline2")).toBe('"line1\nline2"');

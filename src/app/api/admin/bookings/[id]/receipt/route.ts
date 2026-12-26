@@ -1,5 +1,5 @@
 import { requireAdminApi } from "@/lib/auth";
-import { getBookingById } from "@/lib/booking/service";
+import { getBookingById, isReceiptAvailable } from "@/lib/booking/service";
 import { getPropertyById } from "@/lib/properties";
 import { renderReceiptPdf } from "@/lib/receipt";
 
@@ -9,7 +9,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/admin/booki
   if (unauthorized) return unauthorized;
   const { id } = await ctx.params;
   const booking = await getBookingById(id);
-  if (!booking || !booking.paidAt) return new Response("Not found", { status: 404 });
+  if (!booking || !isReceiptAvailable(booking)) return new Response("Not found", { status: 404 });
   const property = await getPropertyById(booking.propertyId);
   if (!property) return new Response("Not found", { status: 404 });
   const pdf = await renderReceiptPdf(booking, property);

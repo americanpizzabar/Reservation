@@ -6,7 +6,7 @@ import { BRAND, PUBLIC_ADDRESS } from "@/content/site";
 import type { Booking, Property } from "@/db/schema";
 import { formatDate, todayInTokyo } from "@/lib/dates";
 import { pdfFontkit } from "@/lib/pdf-fontkit";
-import { CONSUMPTION_TAX_RATE } from "@/lib/pricing";
+import { taxIncludedIn } from "@/lib/pricing";
 
 /**
  * インボイス制度（適格請求書）対応の領収書PDF
@@ -40,6 +40,14 @@ class Writer {
   ) {}
   text(value: string, x: number, y: number, size = 10, color = INK) {
     this.page.drawText(value, { x, y, size, font: this.font, color });
+  }
+  /** 幅に収まるよう文字を小さくする（それでも長ければ、末尾を「…」にする） */
+  fit(value: string, x: number, y: number, maxWidth: number, size: number, minSize: number) {
+    const width = this.font.widthOfTextAtSize(value, size);
+    const fitted = Math.max(minSize, Math.min(size, (size * maxWidth) / width));
+    let shown = value;
+    while (shown && this.font.widthOfTextAtSize(shown === value ? value : `${shown}…`, fitted) > maxWidth + 0.01) shown = [...shown].slice(0, -1).join("");
+    this.text(shown === value ? value : `${shown}…`, x, y, fitted);
   }
   right(value: string, xRight: number, y: number, size = 10, color = INK) {
     const w = this.font.widthOfTextAtSize(value, size);
@@ -81,8 +89,8 @@ export async function renderReceiptPdf(booking: Booking, property: Property): Pr
   w.right(`発行日 Issued: ${issueDate}`, right, 700, 9, MUTE);
   w.right(`領収書番号 No.: ${booking.bookingCode}-R`, right, 686, 9, MUTE);
 
-  w.text(`${booking.guestName} 様`, left, 690, 15);
-  w.line(left, 684, left + 260, 684, INK, 1);
+  w.fit(`${booking.guestName} 様`, left, 690, 300, 15, 8);
+  w.line(left, 684, left + 300, 684, INK, 1);
 
   // Amount box
   page.drawRectangle({ x: left, y: 610, width: right - left, height: 52, borderColor: INK, borderWidth: 1 });
@@ -142,11 +150,10 @@ export async function renderReceiptPdf(booking: Booking, property: Property): Pr
     w.text("不課税（キャンセル料）", left + 4, y, 10);
     w.right(yen(received), right - 4, y, 10);
   } else {
-    const lodgingTax = booking.priceBreakdown?.lodgingTax ?? 0;
-    const taxableTotal = booking.grandTotal - lodgingTax;
-    const consumption =
-      booking.consumptionTaxIncluded ||
-      Math.floor((taxableTotal * CONSUMPTION_TAX_RATE) / (1 + CONSUMPTION_TAX_RATE));
+    // 一部を返金したあとは、実際に受け取った金額から税額を求める
+    const lodgingTax = Math.min(booking.priceBreakdown?.lodgingTax ?? 0, received);
+    const taxableTotal = received - lodgingTax;
+    const consumption = taxIncludedIn(taxableTotal);
     y -= 18;
     w.text("10%対象（税込） Taxable at 10%", left + 4, y, 10);
     w.right(yen(taxableTotal), right - 4, y, 10);

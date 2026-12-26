@@ -1,26 +1,53 @@
 import { addDays, dayOfWeek, type ISODate } from "./dates";
 
 /**
- * 日本の祝日（振替休日・国民の休日を含む）。祝前日料金の判定に使用。
- * 年次で追記してください（内閣府「国民の祝日」）。
+ * 日本の祝日（祝前日料金の判定に使用）。現行の祝日法の規則から計算するため、毎年の追記はいらない。
+ * 春分の日・秋分の日は、広く使われている近似式で求める（2099年まで。正式には前年2月の官報で決まる）。
+ * 法律が変わったときや、臨時の祝日ができたときだけ、ここを直す。
  */
-const JP_HOLIDAYS = new Set<ISODate>([
-  // 2026
-  "2026-01-01", "2026-01-12", "2026-02-11", "2026-02-23", "2026-03-20", "2026-04-29",
-  "2026-05-03", "2026-05-04", "2026-05-05", "2026-05-06", "2026-07-20", "2026-08-11",
-  "2026-09-21", "2026-09-22", "2026-09-23", "2026-10-12", "2026-11-03", "2026-11-23",
-  // 2027
-  "2027-01-01", "2027-01-11", "2027-02-11", "2027-02-23", "2027-03-21", "2027-03-22",
-  "2027-04-29", "2027-05-03", "2027-05-04", "2027-05-05", "2027-07-19", "2027-08-11",
-  "2027-09-20", "2027-09-23", "2027-10-11", "2027-11-03", "2027-11-23",
-  // 2028
-  "2028-01-01", "2028-01-10", "2028-02-11", "2028-02-23", "2028-03-20", "2028-04-29",
-  "2028-05-03", "2028-05-04", "2028-05-05", "2028-07-17", "2028-08-11", "2028-09-18",
-  "2028-09-22", "2028-10-09", "2028-11-03", "2028-11-23",
-]);
+function computeHolidays(year: number): Set<ISODate> {
+  const on = (month: number, day: number): ISODate => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const nthMonday = (month: number, nth: number) => on(month, 1 + ((8 - dayOfWeek(on(month, 1))) % 7) + (nth - 1) * 7);
+  const equinox = (base: number) => Math.floor(base + 0.242194 * (year - 1980)) - Math.floor((year - 1980) / 4);
+  const named = new Set([
+    on(1, 1), // 元日
+    nthMonday(1, 2), // 成人の日
+    on(2, 11), // 建国記念の日
+    on(2, 23), // 天皇誕生日
+    on(3, equinox(20.8431)), // 春分の日
+    on(4, 29), // 昭和の日
+    on(5, 3), // 憲法記念日
+    on(5, 4), // みどりの日
+    on(5, 5), // こどもの日
+    nthMonday(7, 3), // 海の日
+    on(8, 11), // 山の日
+    nthMonday(9, 3), // 敬老の日
+    on(9, equinox(23.2488)), // 秋分の日
+    nthMonday(10, 2), // スポーツの日
+    on(11, 3), // 文化の日
+    on(11, 23), // 勤労感謝の日
+  ]);
+  const days = new Set(named);
+  for (const day of named) {
+    // 振替休日：日曜日に当たるときは、その後の最も近い「祝日でない日」
+    if (dayOfWeek(day) === 0) {
+      let substitute = addDays(day, 1);
+      while (named.has(substitute)) substitute = addDays(substitute, 1);
+      days.add(substitute);
+    }
+    // 国民の休日：前日と翌日がどちらも祝日の日
+    if (named.has(addDays(day, 2))) days.add(addDays(day, 1));
+  }
+  return days;
+}
+
+const byYear = new Map<number, Set<ISODate>>();
 
 export function isJapaneseHoliday(date: ISODate): boolean {
-  return JP_HOLIDAYS.has(date);
+  const year = Number(date.slice(0, 4));
+  let days = byYear.get(year);
+  if (!days) byYear.set(year, (days = computeHolidays(year)));
+  return days.has(date);
 }
 
 /** 週末料金を適用する泊（金曜・土曜・祝前日） */

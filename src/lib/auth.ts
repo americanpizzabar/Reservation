@@ -46,7 +46,7 @@ function authBaseURL() {
 
 /**
  * 管理画面の認証（Better Auth / メール＋パスワード）
- *  - 新規登録は無効。管理者は環境変数 ADMIN_EMAIL / ADMIN_PASSWORD から起動時に作成・同期
+ *  - 新規登録は無効。管理者は環境変数 ADMIN_EMAIL / ADMIN_PASSWORD の1人だけで、起動時に作成・同期
  *  - DB の初期化（マイグレーション）完了後に遅延生成する
  */
 function createAuth(db: Database) {
@@ -67,7 +67,8 @@ function createAuth(db: Database) {
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24,
-      cookieCache: { enabled: true, maxAge: 5 * 60 },
+      // Cookie の控えだけでは通さず、毎回データベースで確かめる（ログアウトやパスワード変更がすぐに効くように）
+      cookieCache: { enabled: false },
     },
     rateLimit: {
       enabled: true,
@@ -120,6 +121,8 @@ async function ensureAdminUser(auth: Auth) {
     });
   } else if (!credential.password || !(await ctx.password.verify({ password: creds.password, hash: credential.password }))) {
     await ctx.internalAdapter.updatePassword(existing.user.id, await ctx.password.hash(creds.password));
+    // 前のパスワードでログインした端末は、すべてログアウトさせる
+    await ctx.internalAdapter.deleteUserSessions(existing.user.id);
   }
 }
 
@@ -138,10 +141,16 @@ export function getAuth(): Promise<Auth> {
   return globalForAuth.__luminaAuth;
 }
 
-/** ログイン中の管理者（同じリクエストの中では1回だけ調べる） */
+/**
+ * ログイン中の管理者（同じリクエストの中では1回だけ調べる）。
+ * 入れるのは、いま環境変数に設定されている管理者だけ（ADMIN_EMAIL を変えたら、前のアドレスでは入れない）
+ */
 export const getAdminSession = cache(async () => {
+  const admin = bootstrapAdminCredentials();
+  if (!admin) return null;
   const auth = await getAuth();
-  return auth.api.getSession({ headers: await headers() });
+  const session = await auth.api.getSession({ headers: await headers() });
+  return session?.user.email === admin.email ? session : null;
 });
 
 /**

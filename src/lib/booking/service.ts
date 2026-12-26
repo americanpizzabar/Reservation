@@ -1,6 +1,6 @@
 import "server-only";
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { and, count, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { getDb, runBatch, type Database } from "@/db/client";
 import {
   bookingGuests,
   bookings,
@@ -9,15 +9,25 @@ import {
   type BookingPurpose,
   type Property,
 } from "@/db/schema";
+import { normalizePolicy } from "@/lib/cancellation";
 import { getChannelAdapter } from "@/lib/channel-sync";
-import { releaseExpiredHolds, verifyBeforeCheckout, writeSyncLog } from "@/lib/channel-sync/service";
+import { knowsAvailability, releaseExpiredHolds, verifyBeforeCheckout } from "@/lib/channel-sync/service";
 import { eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
-import { computeBreakdown, validateRequest, validateStay, type AddonSelection, type PriceBreakdown, type StayValidationError } from "@/lib/pricing";
+import {
+  computeBreakdown,
+  spreadLiveTotal,
+  validateRequest,
+  validateStay,
+  type AddonSelection,
+  type PriceBreakdown,
+  type StayValidationError,
+} from "@/lib/pricing";
 import { getActiveAddons, getInventoryRows, pricingSettings, toNightRateInput } from "@/lib/properties";
 import { bookingState } from "@/lib/site-stage";
 import { getStripe } from "@/lib/stripe";
+import { mayExistInChannel } from "./channel";
 
 export class BookingError extends Error {
   constructor(
@@ -60,8 +70,11 @@ function emptyBreakdown({ property, checkIn, adults, children }: QuoteInput): Pr
   return computeBreakdown({ settings: pricingSettings(property), checkIn, checkOut: checkIn, adults, children, rows: [] });
 }
 
-/** 見積り計算（キャッシュ在庫ベース・副作用なし） */
-export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: string } = {}): Promise<QuoteResult> {
+/**
+ * 見積り計算（取り込み済みの空室と料金から求める。何も書き換えない）
+ * liveTotal: 決済の直前に連携先で確かめた宿泊費の合計。日別の内訳が分からないため、この見積りだけに使う
+ */
+export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: string; liveTotal?: number | null } = {}): Promise<QuoteResult> {
   const { property } = input;
   const invalid = validateRequest(requestOf(input));
   if (invalid) return { breakdown: emptyBreakdown(input), error: invalid };
@@ -69,20 +82,23 @@ export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: strin
   const rows = await getInventoryRows(property.id, input.checkIn, input.checkOut);
   const allAddons = await getActiveAddons(property.id);
   const addonDefs = allAddons.filter((a) => a.purposes.includes(input.purpose));
+  const now = new Date();
   const error = validateStay({
     ...requestOf(input),
     minNightsDefault: property.minNightsDefault,
     rows,
-    now: new Date(),
+    now,
     ignoreHoldFor: opts.ignoreHoldFor,
   });
+  const settings = pricingSettings(property);
+  const rates = eachNight(input.checkIn, input.checkOut).map((d) => toNightRateInput(property, rows.get(d), d, now));
   const breakdown = computeBreakdown({
-    settings: pricingSettings(property),
+    settings,
     checkIn: input.checkIn,
     checkOut: input.checkOut,
     adults: input.adults,
     children: input.children,
-    rows: eachNight(input.checkIn, input.checkOut).map((d) => toNightRateInput(rows.get(d), d)),
+    rows: opts.liveTotal != null ? spreadLiveTotal(settings, rates, opts.liveTotal) : rates,
     addonDefinitions: addonDefs,
     addonSelections: input.addons,
   });
@@ -105,6 +121,8 @@ export type CheckoutInput = QuoteInput & {
   locale: "ja" | "en";
   specialRequests?: string;
   guests: GuestInput[];
+  /** 手続きをしている端末の目印（1人が同時に押さえられる日程の数を限るため） */
+  clientKey?: string;
 };
 
 export type CheckoutResult = {
@@ -131,6 +149,18 @@ export async function ensureInventoryRows(propertyId: string, nights: ISODate[])
     .onConflictDoNothing();
 }
 
+/** 同じ端末が同時に押さえられる手続きの数（支払わずに多くの日程を押さえ続けるのを防ぐ） */
+const MAX_OPEN_HOLDS = 3;
+
+const countOpenHolds = (db: Database, clientKey: string, now: Date) =>
+  db
+    .select({ n: count() })
+    .from(bookings)
+    .where(and(eq(bookings.clientKey, clientKey), eq(bookings.status, "pending_payment"), gt(bookings.holdExpiresAt, now)));
+
+const tooManyHolds = () =>
+  new BookingError("too_many_holds", "お手続き中のご予約が複数あります。いずれかを完了するか、しばらくたってからもう一度お試しください", undefined, 429);
+
 /** 決済画面遷移時：日程を10分間仮ロックし、PaymentIntent を生成 */
 export async function createCheckout(input: CheckoutInput): Promise<CheckoutResult> {
   const { property } = input;
@@ -147,24 +177,34 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
     if (requiresPassport(g) && !g.passportNumber) throw new BookingError("guest_info", "旅券番号が必要な宿泊者がいます");
   }
 
+  const db = await getDb();
   await releaseExpiredHolds();
+  if (input.clientKey) {
+    const [open] = await countOpenHolds(db, input.clientKey, new Date());
+    if (open.n >= MAX_OPEN_HOLDS) throw tooManyHolds();
+  }
 
   // 決済直前チェック：Airbnb/SC の最新の空き状況・価格をライブ検証
   const live = await verifyBeforeCheckout(property, input.checkIn, input.checkOut, guestsTotal);
   if (live.verified && !live.available) {
     throw new BookingError("unavailable", "他のチャネルで予約が入りました。別の日程をお選びください");
   }
-  // Beds24 は空室を確認できない限り受け付けない（他の予約サイトとの重複を避けるため。STRICT_LIVE_VERIFY=false で緩められる）
+  // 他の予約サイトの空室を確かめられないときは、重複予約を避けるため受け付けない（STRICT_LIVE_VERIFY で変えられる）
+  //  - Beds24：いま確認できたときだけ受け付ける
+  //  - カレンダーの取り込み：いま取り込めなくても、数時間以内に取り込めていれば受け付ける
   const registersFirst = getChannelAdapter(property).registersBeforeConfirm;
-  if (!live.verified && (env.strictLiveVerify ?? registersFirst) && property.syncProvider !== "manual") {
+  const confirmed = live.verified || (property.syncProvider === "manual" && (live.icalChecked || !property.airbnbIcalUrl));
+  const strict = env.strictLiveVerify ?? registersFirst;
+  const outdated = env.strictLiveVerify !== false && !live.icalChecked && !knowsAvailability(property);
+  if (!confirmed && (strict || outdated)) {
     throw new BookingError("verification_failed", "空室状況を確認できませんでした。時間をおいて再度お試しください", undefined, 503);
   }
 
-  const quote = await quoteStay(input);
+  // 日別の料金が分かる連携先（Beds24）では、取り込み済みの料金がすでに最新になっている
+  const quote = await quoteStay(input, { liveTotal: live.days ? null : live.accommodationTotal });
   if (quote.error) throw new BookingError(quote.error.code, undefined, quote.error);
   const { breakdown } = quote;
 
-  const db = await getDb();
   const now = new Date();
   const bookingId = newId("bk");
   const holdExpiresAt = new Date(now.getTime() + env.holdMinutes * 60_000);
@@ -220,6 +260,8 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
     paymentStatus: "unpaid" as const,
     holdExpiresAt,
     channelPushStatus: "pending" as const,
+    cancellationPolicy: normalizePolicy(property.cancellationPolicy),
+    clientKey: input.clientKey ?? null,
     locale: input.locale,
     guestName: primary.fullName,
     guestEmail: primary.email.toLowerCase(),
@@ -230,7 +272,7 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        await db.batch([
+        const [, , [open]] = await db.batch([
           db.insert(bookings).values({ ...bookingValues, bookingCode }),
           db.insert(bookingGuests).values(
             input.guests.map((g, i) => ({
@@ -248,7 +290,10 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
               passportImageR2Key: requiresPassport(g) ? g.passportImageKey || null : null,
             })),
           ),
+          // 同時に送られてきた手続きは、上の確認をどれも通り抜けるため、記録した後の件数でもう一度確かめる
+          countOpenHolds(db, input.clientKey ?? "", now),
         ]);
+        if (open.n > MAX_OPEN_HOLDS) throw tooManyHolds();
         break;
       } catch (error) {
         if (attempt < 3 && String(error).includes("booking_code")) {
@@ -301,129 +346,168 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
       .update(dailyInventoryRates)
       .set({ holdBookingId: null, holdExpiresAt: null })
       .where(eq(dailyInventoryRates.holdBookingId, bookingId));
-    await db.update(bookings).set({ status: "expired" }).where(eq(bookings.id, bookingId));
+    await db.update(bookings).set({ status: "expired", clientKey: null }).where(eq(bookings.id, bookingId));
     if (error instanceof BookingError) throw error;
     console.error("[checkout] failed", error);
     throw new BookingError("checkout_failed", "決済の準備に失敗しました。時間をおいて再度お試しください", undefined, 500);
   }
 }
 
-/** 支払い後に成立しなかった予約の取消理由（完了画面の表示判定にも使用） */
+/** 支払いの手続きの後に成立しなかった予約の取消理由（完了画面の表示判定にも使用） */
 export const CONFLICT_CANCELLATION_REASON = "在庫競合による自動キャンセル（全額返金）";
 export const CONFLICT_RELEASED_REASON = "他の予約と重なったため不成立（請求なし）";
 export const NOT_COMPLETED_REASON = "予約システムに登録できなかったため不成立";
 
-export type ConfirmOutcome =
-  | { status: "confirmed"; booking: Booking }
-  | { status: "already_confirmed"; booking: Booking }
-  | { status: "conflict"; booking: Booking }
-  | { status: "not_confirmable"; booking: Booking };
+export type ConfirmOutcome = {
+  status:
+    | "confirmed"
+    | "already_confirmed"
+    /** 他の予約と重なって不成立。支払いは返金待ち */
+    | "conflict"
+    /** 到着日を過ぎてから支払われたため不成立。支払いは返金待ち */
+    | "not_completed"
+    /** 先に取り消されていた */
+    | "not_confirmable";
+  booking: Booking;
+};
+
+/** 到着日の深夜の手続きに備え、翌日の午前3時までは到着日とみなす */
+const ARRIVAL_GRACE_MS = 3 * 3600_000;
+
+export function arrivalPassed(booking: Pick<Booking, "checkIn">, now = new Date()): boolean {
+  return booking.checkIn < todayInTokyo(new Date(now.getTime() - ARRIVAL_GRACE_MS));
+}
 
 /**
- * 決済成功 → 予約確定・在庫本ロック（Webhook と戻りURLの両方から呼ばれても冪等）
+ * 成立しなかった予約に、届いていた支払いを記録するときの値。
+ * 返金が済むまでは「支払い済み」のままにし、返金待ちの印を付ける（settleRefund が返金して印を消す）。
+ * 返すお金がないとき（デモ決済・すでに返金済み）は、返金済みとする。
+ */
+export function unwantedPayment(
+  booking: Pick<Booking, "grandTotal">,
+  payment: { fee: number | null; net: number | null; nothingToReturn: boolean },
+  now: Date,
+) {
+  const net = payment.net ?? (payment.fee != null ? booking.grandTotal - payment.fee : null);
+  return {
+    paidAt: now,
+    stripeFee: payment.fee,
+    ...(payment.nothingToReturn
+      ? { paymentStatus: "refunded" as const, refundAmount: booking.grandTotal, netAmount: net != null ? net - booking.grandTotal : null }
+      : { paymentStatus: "paid" as const, netAmount: net, refundPendingSince: now }),
+  };
+}
+
+/**
+ * 決済成功 → 予約確定・在庫本ロック（Webhook と戻りURLの両方から呼ばれても冪等）。
+ * 「全泊を押さえる → 確定する（そろわなければ、手放して不成立として閉じる）」を1つのトランザクションで行うため、
+ * 途中で通信が切れても、確定したのに日程が空いている・日程だけが埋まっている、という状態にはならない。
  */
 export async function confirmBookingPayment(
   bookingId: string,
   payment: { method: "stripe" | "demo"; paymentIntentId?: string; fee?: number | null; net?: number | null },
 ): Promise<ConfirmOutcome> {
   const db = await getDb();
-  const [booking] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
+  const booking = await getBookingById(bookingId);
   if (!booking) throw new BookingError("not_found", "予約が見つかりません", undefined, 404);
   if (booking.status === "confirmed") return { status: "already_confirmed", booking };
   if (booking.status === "cancelled") return { status: "not_confirmable", booking };
 
   const now = new Date();
-  const fee = payment.fee ?? (payment.method === "demo" ? Math.round(booking.grandTotal * 0.036) : null);
-  // 確定処理の所有権を取得（同時実行時は1つだけが進む）
-  const claim = await db
-    .update(bookings)
-    .set({
-      status: "confirmed",
-      paymentStatus: "paid",
-      paidAt: now,
-      paymentMethod: payment.method,
-      stripePaymentIntentId: payment.paymentIntentId ?? booking.stripePaymentIntentId,
-      stripeFee: fee,
-      netAmount: payment.net ?? (fee != null ? booking.grandTotal - fee : null),
-      checkinPin: booking.checkinPin ?? newCheckinPin(),
-      holdExpiresAt: null,
-      finalizeLeaseUntil: null,
-    })
-    .where(and(eq(bookings.id, bookingId), inArray(bookings.status, ["pending_payment", "expired"])));
-  if (claim.rowsAffected === 0) {
-    const [current] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
-    return current.status === "confirmed"
-      ? { status: "already_confirmed", booking: current }
-      : { status: "not_confirmable", booking: current };
-  }
-
+  const demo = payment.method === "demo";
+  const fee = payment.fee ?? (demo ? Math.round(booking.grandTotal * 0.036) : null);
+  const net = payment.net ?? (fee != null ? booking.grandTotal - fee : null);
   const nights = eachNight(booking.checkIn, booking.checkOut);
-  await ensureInventoryRows(booking.propertyId, nights);
-  const lock = await db
-    .update(dailyInventoryRates)
-    .set({ bookingId, holdBookingId: null, holdExpiresAt: null })
-    .where(
-      and(
-        eq(dailyInventoryRates.propertyId, booking.propertyId),
-        inArray(dailyInventoryRates.date, nights),
-        or(
-          eq(dailyInventoryRates.bookingId, bookingId),
-          and(
-            isNull(dailyInventoryRates.bookingId),
-            eq(dailyInventoryRates.ownerBlocked, false),
-            or(
-              eq(dailyInventoryRates.holdBookingId, bookingId),
-              and(
-                eq(dailyInventoryRates.isAvailable, true),
-                eq(dailyInventoryRates.icalBlocked, false),
-                or(isNull(dailyInventoryRates.holdBookingId), lt(dailyInventoryRates.holdExpiresAt, now)),
-              ),
-            ),
+  // 連携先（Beds24）に登録済みなら、連携先の空室は自分の予約で埋まっているため、条件に入れない
+  const registered = booking.externalBookingId != null;
+  const late = !registered && arrivalPassed(booking, now);
+  const inChannel = mayExistInChannel(booking);
+  // 連携先の取消が済むまでは、サイトでも閉じておく
+  const closed = inChannel ? { isAvailable: false } : {};
+
+  const open = and(eq(bookings.id, bookingId), inArray(bookings.status, ["pending_payment", "expired"]));
+  const openElsewhere = registered ? undefined : and(eq(dailyInventoryRates.isAvailable, true), eq(dailyInventoryRates.icalBlocked, false));
+  const received = {
+    paymentMethod: payment.method,
+    stripePaymentIntentId: payment.paymentIntentId ?? booking.stripePaymentIntentId,
+    holdExpiresAt: null,
+    finalizeLeaseUntil: null,
+  };
+
+  const results = await runBatch(db, [
+    db
+      .insert(dailyInventoryRates)
+      .values(nights.map((date) => ({ propertyId: booking.propertyId, date })))
+      .onConflictDoNothing(),
+    // 全泊をこの予約のものにする（手続き中に他の予約サイトで埋まった日は、仮押さえがあっても取らない）
+    db
+      .update(dailyInventoryRates)
+      .set({ bookingId, holdBookingId: null, holdExpiresAt: null })
+      .where(
+        and(
+          eq(dailyInventoryRates.propertyId, booking.propertyId),
+          inArray(dailyInventoryRates.date, late ? [] : nights),
+          isNull(dailyInventoryRates.bookingId),
+          eq(dailyInventoryRates.ownerBlocked, false),
+          openElsewhere,
+          or(
+            eq(dailyInventoryRates.holdBookingId, bookingId),
+            isNull(dailyInventoryRates.holdBookingId),
+            lt(dailyInventoryRates.holdExpiresAt, now),
           ),
         ),
       ),
-    );
-
-  if (lock.rowsAffected !== nights.length) {
-    // 仮ロック期限切れ後に他チャネルで埋まった：自動全額返金して取消
-    await db.update(dailyInventoryRates).set({ bookingId: null }).where(eq(dailyInventoryRates.bookingId, bookingId));
-    let refunded = 0;
-    if (payment.method === "stripe" && (payment.paymentIntentId ?? booking.stripePaymentIntentId)) {
-      try {
-        await getStripe()?.refunds.create(
-          { payment_intent: (payment.paymentIntentId ?? booking.stripePaymentIntentId)!, reason: "requested_by_customer" },
-          { idempotencyKey: `conflict-refund-${bookingId}` },
-        );
-        refunded = booking.grandTotal;
-      } catch (error) {
-        console.error("[confirm] auto refund failed", error);
-      }
-    } else {
-      refunded = booking.grandTotal;
-    }
-    await db
+    // 全泊がそろったときだけ確定する
+    db
       .update(bookings)
       .set({
+        ...received,
+        status: "confirmed",
+        paymentStatus: "paid",
+        paidAt: now,
+        stripeFee: fee,
+        netAmount: net,
+        checkinPin: booking.checkinPin ?? newCheckinPin(),
+        clientKey: null,
+      })
+      .where(
+        and(
+          open,
+          sql`(select count(*) from ${dailyInventoryRates} where ${dailyInventoryRates.bookingId} = ${bookingId}) = ${nights.length}`,
+        ),
+      ),
+    // そろわなかったとき：押さえた日を手放し、不成立として閉じる
+    db
+      .update(dailyInventoryRates)
+      .set({ bookingId: null, ...closed })
+      .where(
+        and(
+          eq(dailyInventoryRates.bookingId, bookingId),
+          sql`not exists (select 1 from ${bookings} where ${bookings.id} = ${bookingId} and ${bookings.status} = 'confirmed')`,
+        ),
+      ),
+    db
+      .update(bookings)
+      .set({
+        ...received,
+        ...unwantedPayment(booking, { fee, net, nothingToReturn: demo }, now),
         status: "cancelled",
         cancelledAt: now,
-        cancellationReason: CONFLICT_CANCELLATION_REASON,
-        refundAmount: refunded,
-        paymentStatus: refunded >= booking.grandTotal ? "refunded" : "paid",
+        cancellationReason: late ? NOT_COMPLETED_REASON : CONFLICT_CANCELLATION_REASON,
+        ...(inChannel ? { channelPushStatus: "cancel_pending" as const } : {}),
       })
-      .where(eq(bookings.id, bookingId));
-    await writeSyncLog({
-      propertyId: booking.propertyId,
-      provider: "system",
-      syncType: "maintenance",
-      status: "error",
-      message: `在庫競合：${booking.bookingCode} を自動キャンセルし返金しました`,
-    });
-    const [current] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
-    return { status: "conflict", booking: current };
-  }
+      .where(open),
+    db
+      .update(dailyInventoryRates)
+      .set({ holdBookingId: null, holdExpiresAt: null, ...closed })
+      .where(eq(dailyInventoryRates.holdBookingId, bookingId)),
+    db.select().from(bookings).where(eq(bookings.id, bookingId)),
+  ]);
 
-  const [confirmed] = await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1);
-  return { status: "confirmed", booking: confirmed };
+  const [current] = results[6] as unknown as Booking[];
+  if (results[2].rowsAffected > 0) return { status: "confirmed", booking: current };
+  if (results[4].rowsAffected > 0) return { status: late ? "not_completed" : "conflict", booking: current };
+  return { status: current.status === "confirmed" ? "already_confirmed" : "not_confirmable", booking: current };
 }
 
 export async function getBookingById(id: string) {
@@ -454,6 +538,11 @@ export function isPinVisible(booking: Pick<Booking, "checkIn" | "checkOut" | "st
   return booking.status === "confirmed" && today >= booking.checkIn && today <= booking.checkOut;
 }
 
+/** 領収書を出せるか：受け取った金額が残っていて、返金の途中ではない */
+export function isReceiptAvailable(booking: Pick<Booking, "paidAt" | "grandTotal" | "refundAmount" | "refundPendingSince">): boolean {
+  return booking.paidAt != null && booking.refundPendingSince == null && booking.grandTotal > booking.refundAmount;
+}
+
 /**
  * 決済前に入力内容を修正する場合など、同じゲストの未決済予約（仮ロック）を破棄する。
  * Stripe 側で支払いが進行中・完了済みの場合は破棄しない。
@@ -477,7 +566,7 @@ export async function abandonPendingBooking(bookingId: string, accessToken: stri
   }
   const claim = await db
     .update(bookings)
-    .set({ status: "expired", holdExpiresAt: null })
+    .set({ status: "expired", holdExpiresAt: null, clientKey: null })
     .where(and(eq(bookings.id, bookingId), eq(bookings.status, "pending_payment")));
   if (claim.rowsAffected > 0) {
     await db

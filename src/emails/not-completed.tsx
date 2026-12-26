@@ -18,7 +18,8 @@ export function NotCompletedEmail({
 }) {
   const ja = booking.locale === "ja";
   const l = booking.locale;
-  const refunded = booking.paymentStatus === "refunded";
+  // 返金が済んでいなくても（自動でやり直し中でも）、請求済みなら全額を返金すると伝える
+  const charged = booking.paymentStatus !== "unpaid";
   return (
     <EmailLayout
       lang={ja ? "ja" : "en"}
@@ -43,13 +44,13 @@ export function NotCompletedEmail({
           { label: ja ? "受付番号" : "Reference", value: booking.bookingCode },
           { label: ja ? "チェックイン" : "Check-in", value: formatDate(booking.checkIn, l) },
           { label: ja ? "チェックアウト" : "Check-out", value: formatDate(booking.checkOut, l) },
-          refunded
-            ? { label: ja ? "返金額" : "Refund", value: formatJPY(booking.refundAmount, l), strong: true }
+          charged
+            ? { label: ja ? "返金額" : "Refund", value: formatJPY(booking.grandTotal, l), strong: true }
             : { label: ja ? "ご請求" : "Amount charged", value: formatJPY(0, l), strong: true },
         ]}
       />
       <Text style={bodyStyle}>
-        {refunded
+        {charged
           ? ja
             ? "お支払いは全額返金いたします。反映まで5〜10営業日ほどかかる場合があります。"
             : "Your payment will be refunded in full. It may take 5 to 10 business days to appear on your card."

@@ -1,5 +1,6 @@
 import type { SyncProvider } from "@/db/schema";
 import type { Beds24Status } from "@/lib/beds24/types";
+import { isSafeExternalUrl } from "@/lib/admin/validation";
 import type { ISODate } from "@/lib/dates";
 
 /**
@@ -118,21 +119,45 @@ export class ChannelSyncError extends Error {
   }
 }
 
-/** タイムアウト付き fetch */
+/** 制限時間付き fetch（制限時間には、本文を読み終わるまでを含む） */
 export async function fetchWithTimeout(input: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const { timeoutMs = 10_000, ...rest } = init;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(input, { ...rest, signal: controller.signal, cache: "no-store" });
-  } finally {
-    clearTimeout(timer);
+  return fetch(input, { ...rest, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+}
+
+/**
+ * 管理画面で登録された外部のURLから、文字のデータを読み込む。
+ * 転送先も含めて https の公開サイトだけを許し、大きすぎる応答は途中で打ち切る。
+ */
+export async function fetchPublicText(input: string, opts: { accept: string; timeoutMs: number; maxBytes: number }): Promise<string> {
+  const signal = AbortSignal.timeout(opts.timeoutMs);
+  let url = input;
+  for (let hop = 0; ; hop++) {
+    if (!isSafeExternalUrl(url)) throw new Error("https の公開サイトではないURLです");
+    const res = await fetch(url, { headers: { Accept: opts.accept }, redirect: "manual", signal, cache: "no-store" });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (next) {
+      await res.body?.cancel();
+      if (hop >= 4) throw new Error("転送が多すぎます");
+      url = new URL(next, url).toString();
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of (res.body ?? []) as AsyncIterable<Uint8Array>) {
+      size += chunk.byteLength;
+      if (size > opts.maxBytes) throw new Error("データが大きすぎます");
+      chunks.push(chunk);
+    }
+    return new TextDecoder().decode(Buffer.concat(chunks));
   }
 }
 
 /** "¥45,000" / "JP¥45,000" / "45,000円" → 45000 */
 export function parsePriceString(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  // 0 や負の値は「料金なし」とみなす（0円で販売しない）
+  if (typeof value === "number") return Number.isFinite(value) && Math.round(value) > 0 ? Math.round(value) : null;
   if (typeof value !== "string") return null;
   const digits = value.replace(/[^\d.]/g, "");
   if (!digits) return null;

@@ -4,7 +4,11 @@ import {
   computeBreakdown,
   effectiveMinNights,
   nightStatus,
+  priceAddons,
   priceForNight,
+  spreadLiveTotal,
+  taxIncludedIn,
+  taxOn,
   validateStay,
   type InventoryRowLike,
   type PricingSettings,
@@ -94,7 +98,46 @@ describe("computeBreakdown", () => {
     expect(b.lodgingTax).toBe(200 * 3 * 2);
     expect(b.consumptionTaxExclusive).toBe(0);
     expect(b.grandTotal).toBe(85_500 + 15_000 + 28_000 + 1_200);
-    expect(b.consumptionTaxIncluded).toBe(Math.floor(((85_500 + 15_000 + 28_000) * 0.1) / 1.1));
+    expect(b.consumptionTaxIncluded).toBe(11_681); // 128,500 ÷ 11
+  });
+
+  it("works out the consumption tax to the yen for every amount", () => {
+    let wrong = 0;
+    for (let net = 0; net <= 1_000_000; net++) {
+      const gross = net + taxOn(net);
+      if (taxOn(net) !== (net - (net % 10)) / 10) wrong++;
+      // 税抜き・税込みのどちらから求めても同じ税額になる
+      if (taxIncludedIn(gross) !== taxOn(net)) wrong++;
+      if (taxIncludedIn(net) !== (net - (net % 11)) / 11) wrong++;
+    }
+    expect(wrong).toBe(0);
+    expect(taxIncludedIn(330)).toBe(30);
+  });
+
+  it("applies the limit of an option to the sum of repeated entries", () => {
+    const addon = { id: "a1", nameJa: "朝食", nameEn: "Breakfast", price: 3_000, pricingType: "per_unit" as const, maxQuantity: 5, isActive: true };
+    const select = (...quantities: number[]) =>
+      priceAddons([addon], quantities.map((quantity) => ({ addonId: "a1", quantity })), { nights: 1, guests: 2 }).map((a) => [a.quantity, a.total]);
+    expect(select(2, 2)).toEqual([[4, 12_000]]);
+    expect(select(5, 5, 5)).toEqual([[5, 15_000]]);
+  });
+
+  it("splits a live total over the nights without changing the sum", () => {
+    const rates = [
+      { date: "2027-01-13", syncedPrice: 40_000, overridePrice: null },
+      { date: "2027-01-14", syncedPrice: 40_000, overridePrice: null },
+      { date: "2027-01-15", syncedPrice: 70_001, overridePrice: null },
+      { date: "2027-01-16", syncedPrice: null, overridePrice: 99_000 },
+    ];
+    const split = (total: number) => spreadLiveTotal(settings, rates, total);
+    // 合計が変わっていなければ、日別の料金も変わらない（料金のない日は、曜日別の単価を目安に配る）
+    expect(split(150_001 + 65_000).map((r) => r.syncedPrice)).toEqual([40_000, 40_000, 70_001, 65_000]);
+    for (const total of [1, 7, 199_999, 300_000]) {
+      expect(split(total).reduce((sum, r) => sum + r.syncedPrice!, 0)).toBe(total);
+    }
+    // 手動で決めた料金は、いつも優先する
+    expect(priceForNight(settings, "2027-01-16", split(300_000)[3]).price).toBe(99_000);
+    expect(spreadLiveTotal(settings, rates, 0)).toBe(rates);
   });
 
   it("adds 10% consumption tax in exclusive mode and prefers the synced cleaning fee", () => {

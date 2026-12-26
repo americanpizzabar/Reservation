@@ -10,6 +10,7 @@ export function CancelBookingForm({
   bookingId,
   bookingCode,
   suggested,
+  refunded,
   maxRefundable,
   daysBefore,
   refundPercent,
@@ -19,7 +20,10 @@ export function CancelBookingForm({
 }: {
   bookingId: string;
   bookingCode: string;
+  /** 規定に沿って、これから返す額 */
   suggested: number;
+  /** すでに返金した額 */
+  refunded: number;
   maxRefundable: number;
   daysBefore: number;
   refundPercent: number;
@@ -32,10 +36,13 @@ export function CancelBookingForm({
   return (
     <ActionForm action={cancelBookingAction} className="space-y-4">
       <input type="hidden" name="bookingId" value={bookingId} />
+      <input type="hidden" name="paidBefore" value={paid ? "1" : "0"} />
+      <input type="hidden" name="refundedBefore" value={refunded} />
       {paid ? (
         <p className="text-xs leading-6 text-mist">
           チェックイン{daysBefore >= 0 ? `${daysBefore}日前` : "日を経過"}・宿泊料等の返金率 {refundPercent}% → 規定返金額{" "}
-          <span className="text-paper">{formatJPY(suggested)}</span>（清掃費・宿泊税等の返金規定を含む／返金可能上限 {formatJPY(maxRefundable)}）
+          <span className="text-paper">{formatJPY(suggested)}</span>（清掃費・宿泊税等の返金規定を含む／
+          {refunded > 0 ? `返金済みの ${formatJPY(refunded)} を差し引いた額／` : ""}返金可能上限 {formatJPY(maxRefundable)}）
         </p>
       ) : (
         <p className="text-xs leading-6 text-mist">

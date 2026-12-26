@@ -20,6 +20,8 @@ import { refreshPublicPages } from "@/lib/public-pages";
 const cancelSchema = z.object({
   bookingId: z.string().min(1).max(64),
   refundAmount: z.coerce.number().int().min(0).max(100_000_000),
+  paidBefore: z.boolean(),
+  refundedBefore: z.coerce.number().int().min(0),
   reason: z.string().trim().max(500).default(""),
   notifyGuest: z.boolean(),
 });
@@ -29,18 +31,20 @@ export async function cancelBookingAction(_prev: ActionResult, formData: FormDat
   const parsed = cancelSchema.safeParse({
     bookingId: formData.get("bookingId"),
     refundAmount: formData.get("refundAmount") || 0,
+    paidBefore: formData.get("paidBefore") === "1",
+    refundedBefore: formData.get("refundedBefore") || 0,
     reason: formData.get("reason") ?? "",
     notifyGuest: formData.get("notifyGuest") === "on",
   });
   if (!parsed.success) return fail("入力内容を確認してください（返金額は0以上の整数）");
   try {
-    const before = await getBookingById(parsed.data.bookingId);
     const updated = await cancelBooking(parsed.data.bookingId, {
       refundAmount: parsed.data.refundAmount,
+      seen: { paid: parsed.data.paidBefore, refunded: parsed.data.refundedBefore },
       reason: parsed.data.reason,
       notifyGuest: parsed.data.notifyGuest,
     });
-    const refunded = updated.refundAmount - (before?.refundAmount ?? 0);
+    const refunded = updated.refundAmount - parsed.data.refundedBefore;
     await writeSyncLog({
       propertyId: updated.propertyId,
       provider: "admin",

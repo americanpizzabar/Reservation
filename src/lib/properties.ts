@@ -3,10 +3,26 @@ import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { cache } from "react";
 import { getDb } from "@/db/client";
 import { addons, dailyInventoryRates, properties, propertyMedia, type Addon, type Property, type PropertyMedia } from "@/db/schema";
+import { isAllowedMediaUrl } from "@/lib/admin/validation";
 import { addDays, todayInTokyo, type ISODate } from "@/lib/dates";
+import { env } from "@/lib/env";
 import { effectiveMinNights, nightStatus, priceForNight, type InventoryRowLike, type NightRateInput, type PricingSettings } from "@/lib/pricing";
 
 export type InventoryRow = typeof dailyInventoryRates.$inferSelect;
+
+/** 取り込みが止まったとき、最後に取り込んだ料金を使い続ける期間 */
+export const SYNCED_PRICE_MAX_AGE_MS = 72 * 3600_000;
+
+/**
+ * その日に使える、取り込んだ料金。なければ null（物件に登録した単価を使う）。
+ *  - 手動運用に切り替えた後は、以前に取り込んだ料金を使わない
+ *  - 長く更新できていない料金は使わない。Beds24 は予約の直前に必ず最新の料金を確かめるため、期限を設けない
+ */
+export function usableSyncedPrice(property: Pick<Property, "syncProvider">, row: InventoryRow | undefined, now: Date): number | null {
+  if (row?.syncedPrice == null || property.syncProvider === "manual") return null;
+  if (property.syncProvider !== "airbnb_mirror") return row.syncedPrice;
+  return row.priceSyncedAt && now.getTime() - row.priceSyncedAt.getTime() <= SYNCED_PRICE_MAX_AGE_MS ? row.syncedPrice : null;
+}
 
 export function pricingSettings(p: Property): PricingSettings {
   return {
@@ -14,7 +30,7 @@ export function pricingSettings(p: Property): PricingSettings {
     fallbackWeekdayPrice: p.fallbackWeekdayPrice,
     fallbackWeekendPrice: p.fallbackWeekendPrice,
     baseCleaningFee: p.baseCleaningFee,
-    syncedCleaningFee: p.syncedCleaningFee,
+    syncedCleaningFee: p.syncProvider === "manual" ? null : p.syncedCleaningFee,
     lodgingTaxPerPersonNight: p.lodgingTaxPerPersonNight,
     consumptionTaxMode: p.consumptionTaxMode,
   };
@@ -57,17 +73,21 @@ export async function getPropertyById(id: string) {
   return property ?? null;
 }
 
+/** R2 に置いた写真は、公開URL（R2_PUBLIC_BASE_URL）が変わっても表示できるよう、いまのURLで組み立てる */
+export function withCurrentUrl(media: PropertyMedia): PropertyMedia {
+  return media.r2Key && env.r2PublicBaseUrl ? { ...media, url: `${env.r2PublicBaseUrl}/${media.r2Key}` } : media;
+}
+
 export async function getMedia(propertyId: string): Promise<PropertyMedia[]> {
-  const db = await getDb();
-  return db.select().from(propertyMedia).where(eq(propertyMedia.propertyId, propertyId)).orderBy(asc(propertyMedia.sortOrder));
+  return (await getMediaForProperties([propertyId])).get(propertyId) ?? [];
 }
 
 export async function getMediaForProperties(ids: string[]): Promise<Map<string, PropertyMedia[]>> {
   const db = await getDb();
   const all = await db.select().from(propertyMedia).orderBy(asc(propertyMedia.sortOrder));
   const map = new Map<string, PropertyMedia[]>();
-  for (const m of all) {
-    if (!ids.includes(m.propertyId)) continue;
+  for (const m of all.map(withCurrentUrl)) {
+    if (!ids.includes(m.propertyId) || !isAllowedMediaUrl(m.url)) continue;
     map.set(m.propertyId, [...(map.get(m.propertyId) ?? []), m]);
   }
   return map;
@@ -93,8 +113,8 @@ export async function getInventoryRows(propertyId: string, from: ISODate, to: IS
   return new Map(rows.map((r) => [r.date, r]));
 }
 
-export function toNightRateInput(row: InventoryRow | undefined, date: ISODate): NightRateInput {
-  return { date, syncedPrice: row?.syncedPrice ?? null, overridePrice: row?.overridePrice ?? null };
+export function toNightRateInput(property: Pick<Property, "syncProvider">, row: InventoryRow | undefined, date: ISODate, now: Date): NightRateInput {
+  return { date, syncedPrice: usableSyncedPrice(property, row, now), overridePrice: row?.overridePrice ?? null };
 }
 
 export function toInventoryLike(row: InventoryRow): InventoryRowLike {
@@ -129,7 +149,7 @@ export async function buildPublicCalendar(property: Property, from: ISODate, to:
       continue;
     }
     const status = nightStatus(row, now);
-    const priced = priceForNight(settings, d, toNightRateInput(row, d));
+    const priced = priceForNight(settings, d, toNightRateInput(property, row, d, now));
     days.push({
       date: d,
       status: status === "available" ? "available" : "unavailable",

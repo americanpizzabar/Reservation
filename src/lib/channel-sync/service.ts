@@ -1,13 +1,14 @@
 import "server-only";
 import { and, desc, eq, gte, isNotNull, isNull, lt, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { getDb } from "@/db/client";
+import { getDb, runBatch, type Database } from "@/db/client";
 import { bookings, dailyInventoryRates, properties, syncLogs, type Property } from "@/db/schema";
 import { addDays, eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env } from "@/lib/env";
-import { blockedNightsFromEvents, parseIcal } from "@/lib/ical";
+import { blockedNightsFromEvents, readIcal } from "@/lib/ical";
+import { claimInterval } from "@/lib/limits";
 import { BOOKING_WINDOW_DAYS, MAX_STAY_NIGHTS } from "@/lib/pricing";
 import { getChannelAdapter } from ".";
-import { ChannelSyncError, fetchWithTimeout, type ChannelDailyRate, type ChannelQuoteResult, type ChannelRatesResult } from "./types";
+import { ChannelSyncError, fetchPublicText, type ChannelDailyRate, type ChannelQuoteResult, type ChannelRatesResult } from "./types";
 
 export type SyncType =
   | "rates"
@@ -15,6 +16,7 @@ export type SyncType =
   | "quote_verify"
   | "push_booking"
   | "cancel_booking"
+  | "refund"
   | "maintenance"
   | "email"
   | "audit";
@@ -35,8 +37,8 @@ export async function writeSyncLog(entry: {
   }
 }
 
-export async function notifySyncFailure(property: Property, syncType: SyncType, message: string) {
-  // 管理者へ即時アラート（同一物件・同種別は6時間に1回まで）
+/** 管理者へ即時アラート（同じ種別は6時間に1回まで。key を渡すと、予約番号などの key ごとに数える） */
+export async function notifySyncFailure(property: Property, syncType: SyncType, message: string, key = "") {
   try {
     const db = await getDb();
     const since = new Date(Date.now() - 6 * 3600_000);
@@ -48,7 +50,7 @@ export async function notifySyncFailure(property: Property, syncType: SyncType, 
           eq(syncLogs.propertyId, property.id),
           eq(syncLogs.syncType, "email"),
           gte(syncLogs.executedAt, since),
-          sql`${syncLogs.message} like ${`%[${syncType}]%`}`,
+          sql`${syncLogs.message} like ${`%[${syncType}]%${key}%`}`,
         ),
       )
       .limit(1);
@@ -67,6 +69,41 @@ export async function notifySyncFailure(property: Property, syncType: SyncType, 
   }
 }
 
+const ICAL_MAX_AGE_MS = 15 * 60_000;
+/** いま空室を確かめられないとき、最後に取り込めた内容を頼りに予約を受け付ける時間 */
+const AVAILABILITY_GRACE_MS = 6 * 3600_000;
+
+const isOlder = (at: Date | null, maxAgeMs: number, now: number) => !at || now - at.getTime() > maxAgeMs;
+
+/**
+ * 取り込み済みの空室が、予約を受け付けてよいほど新しいか。
+ * 取り込みに失敗し続けている（または一度も成功していない）間に、ほかの予約サイトの予約を知らないまま受け付けないようにする。
+ * 取り込み元の登録がないとき（手動運用や、受付を始める前の試し予約）は、確かめる相手がないため true。
+ */
+export function knowsAvailability(property: Property): boolean {
+  const recent = (at: Date | null) => !isOlder(at, AVAILABILITY_GRACE_MS, Date.now());
+  if (property.syncProvider === "beds24") return true; // 予約のたびに、その場で確かめる
+  if (property.airbnbIcalUrl) return recent(property.lastIcalSyncAt);
+  if (property.syncProvider === "airbnb_mirror" && property.externalPropertyId) return recent(property.lastRatesSyncAt);
+  return true;
+}
+
+const stoppedNote = (property: Property) =>
+  env.strictLiveVerify === false || knowsAvailability(property) ? "" : "。空室を確かめられない状態が続いているため、予約の受付を止めています";
+
+const SOURCE_CHANGED = "取り込みの途中で設定が変わったため、この結果は使いませんでした";
+
+/** 取り込んでいる間に、取り込み元の設定が変わったか（変わっていれば、前の取り込み元の結果で上書きしない） */
+async function sourceChanged(property: Property): Promise<boolean> {
+  const db = await getDb();
+  const [current] = await db
+    .select({ provider: properties.syncProvider, listing: properties.externalPropertyId, calendar: properties.airbnbIcalUrl })
+    .from(properties)
+    .where(eq(properties.id, property.id))
+    .limit(1);
+  return !(current?.provider === property.syncProvider && current.listing === property.externalPropertyId && current.calendar === property.airbnbIcalUrl);
+}
+
 /** 価格・在庫の upsert（null の項目は既存キャッシュを維持） */
 async function upsertChannelDays(propertyId: string, days: ChannelDailyRate[], source: "airbnb" | "beds24" | "mock" | "feed") {
   const db = await getDb();
@@ -77,10 +114,10 @@ async function upsertChannelDays(propertyId: string, days: ChannelDailyRate[], s
     if (priced.length) {
       await db
         .insert(dailyInventoryRates)
-        .values(priced.map((d) => ({ propertyId, date: d.date, syncedPrice: d.price, source, updatedAt: now })))
+        .values(priced.map((d) => ({ propertyId, date: d.date, syncedPrice: d.price, priceSyncedAt: now, source, updatedAt: now })))
         .onConflictDoUpdate({
           target: [dailyInventoryRates.propertyId, dailyInventoryRates.date],
-          set: { syncedPrice: sql`excluded.synced_price`, source: sql`excluded.source`, updatedAt: now },
+          set: { syncedPrice: sql`excluded.synced_price`, priceSyncedAt: now, source: sql`excluded.source`, updatedAt: now },
         });
     }
     const availability = chunk.filter((d) => d.available != null);
@@ -106,12 +143,8 @@ async function upsertChannelDays(propertyId: string, days: ChannelDailyRate[], s
   }
 }
 
-type Db = Awaited<ReturnType<typeof getDb>>;
-const runBatch = (db: Db, statements: unknown[]) =>
-  db.batch(statements as unknown as Parameters<typeof db.batch>[0]) as unknown as Promise<{ rowsAffected: number }[]>;
-
 /** チャネル側の最新の値で日別の行を置き換える文を作る（空欄も含めてそのまま反映する） */
-export function replaceDaysStatements(db: Db, propertyId: string, days: ChannelDailyRate[], at: Date, setWhere?: SQL) {
+export function replaceDaysStatements(db: Database, propertyId: string, days: ChannelDailyRate[], at: Date, setWhere?: SQL) {
   return chunk(days, 100).map((part) =>
     db
       .insert(dailyInventoryRates)
@@ -128,6 +161,7 @@ export function replaceDaysStatements(db: Db, propertyId: string, days: ChannelD
           noCheckOut: d.noCheckOut ?? false,
           channelBlackout: d.blackout ?? false,
           syncedPrice: d.price,
+          priceSyncedAt: at,
           source: "beds24" as const,
           updatedAt: at,
         })),
@@ -143,6 +177,7 @@ export function replaceDaysStatements(db: Db, propertyId: string, days: ChannelD
           noCheckOut: sql`excluded.no_check_out`,
           channelBlackout: sql`excluded.channel_blackout`,
           syncedPrice: sql`excluded.synced_price`,
+          priceSyncedAt: at,
           source: sql`excluded.source`,
           updatedAt: at,
         },
@@ -211,10 +246,15 @@ export async function syncRates(property: Property): Promise<{ ok: boolean; mess
   try {
     const result = await adapter.fetchDailyRatesAndAvailability(property.externalPropertyId!, from, to);
     const priced = result.days.filter((d) => d.price != null).length;
-    let message = `${result.days.length}日分を同期（価格 ${priced}日）${result.warnings.length ? " / " + result.warnings.join(" / ") : ""}`;
+    // 料金だけの取り込みでは、空室を確かめたことにしない（取り込めた時刻を進めず、予約も受け付けない）
+    const priceOnly = !result.authoritative && !property.airbnbIcalUrl && result.days.every((d) => d.available == null);
+    const warnings = priceOnly ? [...result.warnings, "空室の情報がないため、予約の受付を止めています。Airbnb のカレンダー（iCal）のURLも登録してください"] : result.warnings;
+    let message = `${result.days.length}日分を同期（価格 ${priced}日）${warnings.length ? " / " + warnings.join(" / ") : ""}`;
     if (result.authoritative) {
       const applied = await replaceAllDays(property, result, new Date(started));
       if (!applied) message = "より新しい同期が終わっていたため、この結果は使いませんでした";
+    } else if (await sourceChanged(property)) {
+      message = SOURCE_CHANGED;
     } else {
       const source =
         property.syncProvider === "mock" ? "mock" : env.airbnb.priceStrategy === "feed" ? "feed" : "airbnb";
@@ -223,7 +263,7 @@ export async function syncRates(property: Property): Promise<{ ok: boolean; mess
       await db
         .update(properties)
         .set({
-          lastRatesSyncAt: new Date(),
+          lastRatesSyncAt: priceOnly ? property.lastRatesSyncAt : new Date(),
           ...(result.cleaningFee != null ? { syncedCleaningFee: result.cleaningFee } : {}),
         })
         .where(eq(properties.id, property.id));
@@ -232,7 +272,7 @@ export async function syncRates(property: Property): Promise<{ ok: boolean; mess
       propertyId: property.id,
       provider: property.syncProvider,
       syncType: "rates",
-      status: result.warnings.length ? "warning" : "success",
+      status: warnings.length ? "warning" : "success",
       message,
       durationMs: Date.now() - started,
     });
@@ -241,7 +281,7 @@ export async function syncRates(property: Property): Promise<{ ok: boolean; mess
     const reason = (error as Error).message;
     const message = adapter.registersBeforeConfirm
       ? `取り込みに失敗：カレンダーは前回の内容のままです。予約の前に空室を確認できないあいだは受け付けません（${reason}）`
-      : `価格同期に失敗：直近キャッシュを維持し、期限切れ日程は曜日別デフォルト単価を適用します（${reason}）`;
+      : `料金と空室を取り込めませんでした：最後に取り込んだ料金を3日間使い、その後は物件に登録した単価を使います（${reason}）${stoppedNote(property)}`;
     await writeSyncLog({
       propertyId: property.id,
       provider: property.syncProvider,
@@ -270,7 +310,7 @@ export async function refreshChannelDays(property: Property, from: ISODate, to: 
   if (to < start) return;
   // 泊数の条件は先の日付も見て決まるため、長めに取得して必要な日だけを反映する
   const result = await adapter.fetchDailyRatesAndAvailability(property.externalPropertyId, start, addDays(to, MAX_STAY_NIGHTS));
-  if (!result.authoritative) return;
+  if (!result.authoritative || (await sourceChanged(property))) return;
   const db = await getDb();
   await runBatch(db, replaceDaysStatements(db, property.id, result.days.filter((d) => d.date <= to), new Date()));
 }
@@ -290,17 +330,17 @@ export async function importIcal(property: Property): Promise<{ ok: boolean; mes
     return { ok: false, message: "iCal URL 未設定" };
   }
   try {
-    const res = await fetchWithTimeout(property.airbnbIcalUrl, {
-      headers: { Accept: "text/calendar, text/plain;q=0.9" },
+    const text = await fetchPublicText(property.airbnbIcalUrl, {
+      accept: "text/calendar, text/plain;q=0.9",
       timeoutMs: 12_000,
+      maxBytes: 2_000_000,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
-    if (!text.includes("BEGIN:VCALENDAR")) throw new Error("iCal 形式ではない応答です");
-    const events = parseIcal(text);
+    // 途中で切れた応答を「予約なし」と読み違えて、埋まっている日を空けないようにする
+    if (!text.includes("BEGIN:VCALENDAR") || !text.includes("END:VCALENDAR")) throw new Error("iCal 形式ではない、または途中で切れた応答です");
+    if (await sourceChanged(property)) return { ok: false, message: SOURCE_CHANGED };
+    const { events, incomplete } = readIcal(text);
     const today = todayInTokyo();
-    const horizon = addDays(today, 540);
-    const blocked = [...blockedNightsFromEvents(events)].filter((d) => d >= today && d <= horizon);
+    const blocked = [...blockedNightsFromEvents(events, today, addDays(today, 540))];
     const db = await getDb();
     const now = new Date();
     // 一括（アトミック）に「解除 → 再設定」することで、取込中に空室と誤判定される瞬間を作らない
@@ -321,18 +361,21 @@ export async function importIcal(property: Property): Promise<{ ok: boolean; mes
       db.update(properties).set({ lastIcalSyncAt: now }).where(eq(properties.id, property.id)),
     ];
     await runBatch(db, statements);
-    const message = `${events.length}件のイベントを取込（ブロック ${blocked.length}泊）`;
+    const warning = incomplete ? `正しく読み取れない予定が ${incomplete}件あります。元のカレンダーで日付を確かめ、必要なら「休止日」で閉じてください` : "";
+    const message = `${events.length}件の予定を取り込みました（予約済み ${blocked.length}泊）${warning ? `／${warning}` : ""}`;
     await writeSyncLog({
       propertyId: property.id,
       provider: "ical",
       syncType: "ical_import",
-      status: "success",
+      status: incomplete ? "warning" : "success",
       message,
       durationMs: Date.now() - started,
     });
+    // 直るまで続く種類の問題のため、知らせるのは週に1回まで
+    if (warning && (await claimInterval(`ical-incomplete/${property.id}`, 7 * 86_400_000))) await notifySyncFailure(property, "ical_import", warning);
     return { ok: true, message };
   } catch (error) {
-    const message = `iCal取込に失敗：前回の取込結果を維持します（${(error as Error).message}）`;
+    const message = `iCal取込に失敗：前回の取込結果を維持します（${(error as Error).message}）${stoppedNote(property)}`;
     await writeSyncLog({
       propertyId: property.id,
       provider: "ical",
@@ -381,26 +424,14 @@ export async function verifyBeforeCheckout(
     if (quote.days) {
       // 1泊ごとの最新の料金・条件が分かる場合は、その値に置き換える
       const db = await getDb();
-      await runBatch(db, replaceDaysStatements(db, property.id, quote.days, new Date()));
-    } else {
-      const source = property.syncProvider === "mock" ? "mock" : "airbnb";
-      // ライブ価格が取れた場合は日別キャッシュを補正（平均単価で按分）
-      if (quote.verified && quote.accommodationTotal != null) {
-        const nights = eachNight(checkIn, checkOut);
-        const avg = Math.round(quote.accommodationTotal / nights.length);
-        await upsertChannelDays(
-          property.id,
-          nights.map((date) => ({ date, price: avg, available: null, minNights: null })),
-          source,
-        );
-      }
-      if (quote.verified && !quote.available) {
-        await upsertChannelDays(
-          property.id,
-          eachNight(checkIn, checkOut).map((date) => ({ date, price: null, available: false, minNights: null })),
-          source,
-        );
-      }
+      if (!(await sourceChanged(property))) await runBatch(db, replaceDaysStatements(db, property.id, quote.days, new Date()));
+    } else if (quote.verified && !quote.available) {
+      // どの日が埋まったのかまでは分からない。日別の空室は書き換えず、次に閲覧されたときに取り込み直す
+      const db = await getDb();
+      await db
+        .update(properties)
+        .set({ lastRatesSyncAt: null })
+        .where(and(eq(properties.id, property.id), lt(properties.lastRatesSyncAt, new Date(started - ICAL_MAX_AGE_MS))));
     }
     await writeSyncLog({
       propertyId: property.id,
@@ -440,7 +471,7 @@ export async function releaseExpiredHolds(): Promise<number> {
     .where(and(lt(dailyInventoryRates.holdExpiresAt, now), notInArray(dailyInventoryRates.holdBookingId, finalizing)));
   const expired = await db
     .update(bookings)
-    .set({ status: "expired" })
+    .set({ status: "expired", clientKey: null })
     .where(and(eq(bookings.status, "pending_payment"), lt(bookings.holdExpiresAt, now), isNull(bookings.channelPushAttemptedAt)));
   return expired.rowsAffected;
 }
@@ -462,9 +493,6 @@ export async function syncProperty(property: Property, types: ("rates" | "ical")
 /** Beds24 は変更通知（Webhook）で随時取り込む。通知の対象外の項目や取りこぼしを、この間隔で補う */
 const BEDS24_MAX_AGE_MS = 10 * 60_000;
 const RATES_MAX_AGE_MS = 6 * 3600_000;
-const ICAL_MAX_AGE_MS = 15 * 60_000;
-
-const isOlder = (at: Date | null, maxAgeMs: number, now: number) => !at || now - at.getTime() > maxAgeMs;
 
 /** 定期バッチ：全物件の iCal 取込＋価格ミラーリング */
 export async function syncAllProperties(opts: { types?: ("rates" | "ical")[]; onlyStale?: boolean } = {}) {
@@ -486,7 +514,8 @@ export async function syncAllProperties(opts: { types?: ("rates" | "ical")[]; on
 
 /**
  * 閲覧時の鮮度維持（Hobbyプランの1日1回Cronを補完）：
- * iCal は15分、価格は6時間（Beds24 は10分）を超えて古ければバックグラウンドで更新する。更新したら true を返す。
+ * iCal は15分、価格は6時間（Beds24 は10分）を超えて古ければバックグラウンドで更新する。更新を試みたら true を返す。
+ * 失敗したときは「最後に取り込めた時刻」を進めず、15分後の閲覧でもう一度試す。
  */
 export async function refreshIfStale(property: Property): Promise<boolean> {
   const now = Date.now();
@@ -494,19 +523,14 @@ export async function refreshIfStale(property: Property): Promise<boolean> {
     const { refreshBeds24 } = await import("@/lib/beds24/sync");
     return refreshBeds24(property, isOlder(property.lastRatesSyncAt, BEDS24_MAX_AGE_MS, now));
   }
+  // 同時に開かれたページのうち、目印を付けられた1つだけが取り込む
+  const due = async (type: "rates" | "ical", at: Date | null, maxAgeMs: number) =>
+    isOlder(at, maxAgeMs, now) && (await claimInterval(`refresh-${type}/${property.id}`, ICAL_MAX_AGE_MS));
   const tasks: ("rates" | "ical")[] = [];
-  if (property.airbnbIcalUrl && isOlder(property.lastIcalSyncAt, ICAL_MAX_AGE_MS, now)) tasks.push("ical");
-  if (property.syncProvider !== "manual" && isOlder(property.lastRatesSyncAt, RATES_MAX_AGE_MS, now)) tasks.push("rates");
+  if (property.airbnbIcalUrl && (await due("ical", property.lastIcalSyncAt, ICAL_MAX_AGE_MS))) tasks.push("ical");
+  const hasRates = property.syncProvider !== "manual" && !(await getChannelAdapter(property).configurationIssue(property.externalPropertyId));
+  if (hasRates && (await due("rates", property.lastRatesSyncAt, RATES_MAX_AGE_MS))) tasks.push("rates");
   if (tasks.length === 0) return false;
-  // 多重実行を避けるため、先に同期時刻を進めておく
-  const db = await getDb();
-  await db
-    .update(properties)
-    .set({
-      ...(tasks.includes("ical") ? { lastIcalSyncAt: new Date() } : {}),
-      ...(tasks.includes("rates") ? { lastRatesSyncAt: new Date() } : {}),
-    })
-    .where(eq(properties.id, property.id));
   await syncProperty(property, tasks);
   return true;
 }

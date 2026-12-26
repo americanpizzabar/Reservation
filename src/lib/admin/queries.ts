@@ -5,7 +5,6 @@ import {
   addons,
   bookingGuests,
   bookings,
-  dailyInventoryRates,
   inquiries,
   properties,
   propertyMedia,
@@ -14,10 +13,11 @@ import {
   type BookingStatus,
   type Property,
 } from "@/db/schema";
+import { receivedAmount } from "@/lib/accounting";
 import { requireAdmin } from "@/lib/auth";
 import { addDays, addMonths, eachDay, firstOfMonth, lastOfMonth, todayInTokyo, type ISODate } from "@/lib/dates";
 import { effectiveMinNights, nightStatus, priceForNight, type NightStatus, type PriceSource } from "@/lib/pricing";
-import { getInventoryRows, pricingSettings, toInventoryLike, toNightRateInput } from "@/lib/properties";
+import { getInventoryRows, pricingSettings, toInventoryLike, toNightRateInput, withCurrentUrl } from "@/lib/properties";
 
 export async function listAllProperties(): Promise<Property[]> {
   await requireAdmin();
@@ -67,7 +67,7 @@ export async function dashboardData() {
   ]);
 
   const paid = monthBookings.filter((b) => b.paidAt);
-  const revenue = paid.reduce((sum, b) => sum + b.grandTotal - b.refundAmount, 0);
+  const revenue = paid.reduce((sum, b) => sum + receivedAmount(b), 0);
   const confirmedCount = monthBookings.filter((b) => b.status === "confirmed").length;
 
   // 今月の稼働率（自社予約＋他チャネル予約 ÷ オーナーの休止日を除く販売可能日数）
@@ -128,7 +128,7 @@ export async function listBookings(filters: BookingFilters) {
     where.push(or(like(bookings.bookingCode, q), like(bookings.guestName, q), like(bookings.guestEmail, q))!);
   }
   const cond = where.length ? and(...where) : undefined;
-  const page = Math.max(1, filters.page ?? 1);
+  const page = Math.min(Math.max(1, Math.trunc(filters.page ?? 1) || 1), 100_000);
   const [rows, total] = await Promise.all([
     db
       .select({ b: bookings, propertyName: properties.name })
@@ -284,7 +284,7 @@ export async function propertyDetail(id: string) {
     db.select().from(propertyMedia).where(eq(propertyMedia.propertyId, id)).orderBy(asc(propertyMedia.sortOrder)),
     db.select().from(addons).where(eq(addons.propertyId, id)).orderBy(asc(addons.sortOrder)),
   ]);
-  return { property: p, media, addons: addonRows };
+  return { property: p, media: media.map(withCurrentUrl), addons: addonRows };
 }
 
 /* ------------------------------- 管理カレンダー ------------------------------- */
@@ -329,14 +329,15 @@ export async function adminCalendarMonth(property: Property, month: ISODate): Pr
   const now = new Date();
   return eachDay(from, to).map((date) => {
     const row = rows.get(date);
-    const p = priceForNight(settings, date, toNightRateInput(row, date));
+    const rate = toNightRateInput(property, row, date, now);
+    const p = priceForNight(settings, date, rate);
     const status = nightStatus(row ? toInventoryLike(row) : undefined, now);
     return {
       date,
       price: p.price,
       basePrice: p.basePrice,
       source: p.source,
-      syncedPrice: row?.syncedPrice ?? null,
+      syncedPrice: rate.syncedPrice,
       overridePrice: row?.overridePrice ?? null,
       minNights: effectiveMinNights(row, property.minNightsDefault),
       minNightsSource: row?.minNightsOverride != null ? "manual" : row?.minNights != null ? "synced" : "default",

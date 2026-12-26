@@ -4,7 +4,7 @@ import { runMaintenanceAction, syncNowAction } from "@/app/admin/_actions/sync";
 import { CopyButton } from "@/components/admin/copy-button";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { btnOutline, btnPrimary, Empty, LogStatusBadge, PageHeader, Panel, rowCls, selectCls, tableWrap, td, th } from "@/components/admin/ui";
-import { PROVIDER_LABEL } from "@/lib/admin/labels";
+import { PROVIDER_LABEL, SYNC_TYPE_LABEL } from "@/lib/admin/labels";
 import { listAllProperties, syncLogsList } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
 import { getChannelAdapter } from "@/lib/channel-sync";
@@ -13,17 +13,6 @@ import { getSiteUrl } from "@/lib/env";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "同期モニター" };
-
-const TYPE_LABEL: Record<string, string> = {
-  rates: "空室・料金",
-  ical_import: "iCal取込",
-  quote_verify: "決済前検証",
-  push_booking: "予約登録",
-  cancel_booking: "予約取消",
-  maintenance: "メンテナンス",
-  email: "メール",
-  audit: "操作ログ",
-};
 
 function ago(date: Date | null) {
   if (!date) return "未実行";
@@ -51,7 +40,7 @@ export default async function SyncMonitorPage({ searchParams }: PageProps<"/admi
         description={
           props.some((p) => p.syncProvider === "beds24")
             ? "Beds24 からの空室・料金の取り込み、決済前の空室確認、予約の登録と取消の実行状況です。変更通知を受けたときと、カレンダーが開かれたとき（10分以上たっている場合）に取り込みます。失敗が続くとオーナーへメールで知らせます。"
-            : "Airbnb 価格ミラーリング・iCal 取込・決済前ライブ検証の実行状況です。失敗時は直近の同期価格、それも無い日はデフォルト単価で販売を継続し、オーナーへメール通知します。"
+            : "料金の取り込み・iCal 取込・決済前の空室確認の実行状況です。時刻は、最後に成功したときのものです。取り込めないときはオーナーへメールで知らせます。料金は最後に取り込んだものを3日間使い、その後は物件に登録した単価に切り替えます。空室を6時間以上確かめられないあいだは、予約を受け付けません。"
         }
         actions={
           <>
@@ -170,7 +159,7 @@ export default async function SyncMonitorPage({ searchParams }: PageProps<"/admi
                 <td className={`${td} whitespace-nowrap text-xs text-mist`}>{formatDateTime(log.executedAt, "ja")}</td>
                 <td className={`${td} whitespace-nowrap text-xs`}>{log.propertyId ? (names.get(log.propertyId) ?? "—") : "全体"}</td>
                 <td className={`${td} whitespace-nowrap text-xs`}>
-                  {TYPE_LABEL[log.syncType] ?? log.syncType}
+                  {SYNC_TYPE_LABEL[log.syncType] ?? log.syncType}
                   <span className="block text-[0.65rem] text-fog">{log.provider}</span>
                 </td>
                 <td className={td}>

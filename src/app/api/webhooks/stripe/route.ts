@@ -1,7 +1,7 @@
 import type Stripe from "stripe";
 import { jsonError } from "@/lib/api";
-import { applyExternalRefund } from "@/lib/booking/cancel";
 import { settlePayment } from "@/lib/booking/payment";
+import { applyExternalRefund } from "@/lib/booking/refund";
 import { writeSyncLog } from "@/lib/channel-sync/service";
 import { env } from "@/lib/env";
 import { getStripe } from "@/lib/stripe";
@@ -36,8 +36,8 @@ export async function POST(request: Request) {
         const bookingId = pi.metadata?.booking_id;
         if (!bookingId) break;
         const result = await settlePayment(bookingId, pi.id);
-        // まだ決着していない（Beds24 の応答待ちなど）：500 を返して、間隔をあけて再送してもらう
-        if (result?.resumable) return jsonError("in_progress", "reservation is still being registered", 500);
+        // まだ決着していない（Beds24 の応答待ち・返金の途中など）：500 を返して、間隔をあけて再送してもらう
+        if (result?.resumable) return jsonError("in_progress", "reservation is not settled yet", 500);
         if (result?.state === "conflict") {
           console.warn(`[stripe-webhook] ${result.booking.bookingCode}: inventory conflict, not charged or refunded`);
         }

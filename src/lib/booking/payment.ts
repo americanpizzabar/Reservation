@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { after } from "next/server";
 import type Stripe from "stripe";
-import { getDb } from "@/db/client";
+import { getDb, runBatch } from "@/db/client";
 import { bookings, dailyInventoryRates, type Booking, type Property } from "@/db/schema";
 import { getChannelAdapter, type ChannelSyncAdapter } from "@/lib/channel-sync";
 import { notifySyncFailure, refreshChannelDays, writeSyncLog } from "@/lib/channel-sync/service";
@@ -12,14 +12,17 @@ import { sendBookingNotCompleted } from "@/lib/email/notifications";
 import { getPropertyById } from "@/lib/properties";
 import { getStripe } from "@/lib/stripe";
 import { cancelInChannel, channelPayload, mayExistInChannel } from "./channel";
-import { runPostConfirmation } from "./post-confirm";
+import { MAIL_RETRY_MS, needsPostConfirmation, runPostConfirmation } from "./post-confirm";
+import { settleRefund } from "./refund";
 import {
+  arrivalPassed,
   CONFLICT_CANCELLATION_REASON,
   CONFLICT_RELEASED_REASON,
   confirmBookingPayment,
   ensureInventoryRows,
   getBookingById,
   NOT_COMPLETED_REASON,
+  unwantedPayment,
 } from "./service";
 
 export type PaymentState =
@@ -37,7 +40,7 @@ export type FinalizeResult = {
   state: PaymentState;
   booking: Booking;
   newlyConfirmed: boolean;
-  /** 連携先（Beds24）や決済の応答を待っている。間隔をあけて finalizePayment を呼び直せば続きから進む */
+  /** 連携先（Beds24）の応答や、返金の完了を待っている。間隔をあけて finalizePayment を呼び直せば続きから進む */
   resumable?: boolean;
 };
 
@@ -59,7 +62,9 @@ type Payment =
   | { status: "none" | "processing" | "canceled" }
   /** カードの利用枠だけを押さえた状態（まだ請求していない）。intentId が null なのはデモ決済 */
   | { status: "authorized"; intentId: string | null; authorizedAt: number | null }
-  | { status: "captured"; intentId: string | null; fee: number | null; net: number | null };
+  | { status: "captured"; intentId: string | null; fee: number | null; net: number | null }
+  /** 請求したが、Stripe の画面などですでに全額返金されている */
+  | { status: "refunded"; intentId: string; fee: number | null; net: number | null };
 type SettledPayment = Extract<Payment, { intentId: string | null }>;
 
 const EXPAND = ["latest_charge.balance_transaction"];
@@ -69,7 +74,8 @@ function toPayment(pi: Stripe.PaymentIntent): Payment {
   switch (pi.status) {
     case "succeeded": {
       const bt = charge && typeof charge.balance_transaction === "object" ? charge.balance_transaction : null;
-      return { status: "captured", intentId: pi.id, fee: bt?.fee ?? null, net: bt?.net ?? null };
+      const returned = charge != null && charge.amount_refunded > 0 && charge.amount_refunded >= pi.amount_received;
+      return { status: returned ? "refunded" : "captured", intentId: pi.id, fee: bt?.fee ?? null, net: bt?.net ?? null };
     }
     case "requires_capture":
       return { status: "authorized", intentId: pi.id, authorizedAt: (charge?.created ?? pi.created) * 1000 };
@@ -97,7 +103,7 @@ async function readPayment(booking: Booking, opts: { paymentIntentId?: string | 
 
 /** 押さえておいた利用枠に請求する。すでに請求済み・取消済みなら、その状態を返す */
 async function capture(payment: SettledPayment): Promise<Payment> {
-  if (payment.status === "captured") return payment;
+  if (payment.status !== "authorized") return payment;
   if (!payment.intentId) return { status: "captured", intentId: null, fee: null, net: null };
   const stripe = getStripe()!;
   try {
@@ -109,45 +115,57 @@ async function capture(payment: SettledPayment): Promise<Payment> {
   }
 }
 
-/** 予約が成立しなかったとき、利用枠を放すか全額を返金する。戻り値は返金額（請求していなければ 0） */
-async function release(booking: Booking, payment: Payment): Promise<number> {
-  if (payment.status !== "authorized" && payment.status !== "captured") return 0;
-  if (!payment.intentId) return 0;
+/** まだ請求していない利用枠を取り消す。行き違いで請求されていたときは、その状態を返す（返金は settleRefund で行う） */
+async function voidAuthorization(payment: Payment): Promise<Payment> {
+  if (payment.status !== "authorized" || !payment.intentId) return payment;
   const stripe = getStripe()!;
-  if (payment.status === "authorized") {
-    try {
-      await stripe.paymentIntents.cancel(payment.intentId);
-      return 0;
-    } catch (error) {
-      const current = toPayment(await stripe.paymentIntents.retrieve(payment.intentId));
-      if (current.status === "canceled") return 0;
-      if (current.status !== "captured") throw error;
-    }
+  try {
+    return toPayment(await stripe.paymentIntents.cancel(payment.intentId));
+  } catch (error) {
+    const current = toPayment(await stripe.paymentIntents.retrieve(payment.intentId, { expand: EXPAND }));
+    if (current.status === "authorized") throw error;
+    return current;
   }
-  await stripe.refunds.create(
-    { payment_intent: payment.intentId, reason: "requested_by_customer" },
-    { idempotencyKey: `conflict-refund-${booking.id}` },
-  );
-  return booking.grandTotal;
 }
 
-/** 取り消した予約に、行き違いで支払いが届いていた場合：利用枠を放すか、全額を返金して記録する */
-async function returnPayment(booking: Booking, payment: Payment): Promise<void> {
-  if (booking.paymentStatus !== "unpaid") return;
-  const refunded = await release(booking, payment);
-  if (!refunded) return;
-  const db = await getDb();
-  await db
-    .update(bookings)
-    .set({ paidAt: new Date(), refundAmount: refunded, paymentStatus: "refunded", stripeFee: payment.status === "captured" ? payment.fee : null })
-    .where(and(eq(bookings.id, booking.id), eq(bookings.paymentStatus, "unpaid")));
+/** 実際に請求された支払いか（デモ決済には返すものがない） */
+function isCharged(payment: Payment): payment is Extract<Payment, { fee: number | null }> {
+  return (payment.status === "captured" || payment.status === "refunded") && payment.intentId != null;
+}
+
+const receivedAs = (booking: Booking, payment: Extract<Payment, { fee: number | null }>, now: Date) => ({
+  stripePaymentIntentId: payment.intentId,
+  ...unwantedPayment(booking, { fee: payment.fee, net: payment.net, nothingToReturn: payment.status === "refunded" }, now),
+});
+
+/** 取り消した予約の支払いを返す。行き違いで届いた支払いは記録してから全額を返金し、終わっていない返金はやり直す */
+async function returnPayment(booking: Booking, payment: Payment | null): Promise<FinalizeResult> {
+  if (payment && booking.paymentStatus === "unpaid") {
+    const received = await voidAuthorization(payment);
+    if (isCharged(received)) {
+      const db = await getDb();
+      await db
+        .update(bookings)
+        .set(receivedAs(booking, received, new Date()))
+        .where(and(eq(bookings.id, booking.id), eq(bookings.paymentStatus, "unpaid")));
+      booking = (await getBookingById(booking.id)) ?? booking;
+    }
+  }
+  const refund = await settleRefund(booking);
+  const state = stateOfCancelled(refund.booking);
+  // 不成立と決まった直後に止まっていた場合は、お知らせもここで送る
+  if (state === "conflict" || state === "not_completed") {
+    const property = await getPropertyById(booking.propertyId);
+    if (property) await notifyNotCompleted(refund.booking, property, state);
+  }
+  return { state, booking: refund.booking, newlyConfirmed: false, resumable: !refund.settled };
 }
 
 /* -------------------------------------------------------------------------- */
 /* 予約の確定                                                                   */
 /* -------------------------------------------------------------------------- */
 /** 成立しなかった予約を、画面でどう伝えるか */
-export function stateOfCancelled(booking: Pick<Booking, "cancellationReason">): PaymentState {
+export function stateOfCancelled(booking: Pick<Booking, "cancellationReason">): "conflict" | "not_completed" | "cancelled" {
   switch (booking.cancellationReason) {
     case CONFLICT_CANCELLATION_REASON:
     case CONFLICT_RELEASED_REASON:
@@ -165,6 +183,7 @@ export function stateOfCancelled(booking: Pick<Booking, "cancellationReason">): 
  *
  *  - Beds24 連携中：利用枠の確保 → Beds24 に登録（満室なら断られる）→ 請求 → 確定
  *  - それ以外　　：請求 → 確定（在庫が競合していたら全額返金）
+ *  - 成立しなかった・取り消した予約に支払いが届いていたら、全額を返金する（終わるまで resumable を返す）
  */
 export async function finalizePayment(
   bookingId: string,
@@ -175,15 +194,14 @@ export async function finalizePayment(
   if (booking.status === "confirmed") return { state: "confirmed", booking, newlyConfirmed: false };
 
   if (booking.status === "cancelled") {
-    if (booking.paymentStatus === "unpaid") await returnPayment(booking, await readPayment(booking, opts));
-    return { state: stateOfCancelled(booking), booking, newlyConfirmed: false };
+    return returnPayment(booking, booking.paymentStatus === "unpaid" ? await readPayment(booking, opts) : null);
   }
 
   const payment = await readPayment(booking, opts);
   const property = await getPropertyById(booking.propertyId);
   if (!property) return null;
   const adapter = getChannelAdapter(property);
-  const settled = payment.status === "authorized" || payment.status === "captured";
+  const settled = payment.status === "authorized" || payment.status === "captured" || payment.status === "refunded";
   // 登録を始めたあとに支払いが取り消されていた場合も、後始末（連携先の取消）まで進める
   const lost = payment.status === "canceled" && booking.channelPushAttemptedAt != null;
   if (!settled && !lost) {
@@ -192,6 +210,7 @@ export async function finalizePayment(
   }
 
   if (!adapter.registersBeforeConfirm && !booking.channelPushAttemptedAt) {
+    if (payment.status === "refunded") return closeUnconfirmed(booking, property, payment, "not_completed", "支払いはすでに返金されていました");
     const captured = await capture(payment as SettledPayment);
     if (captured.status !== "captured") return { state: "requires_payment", booking, newlyConfirmed: false };
     return confirmCaptured(booking, property, captured);
@@ -201,7 +220,7 @@ export async function finalizePayment(
   if (!lease) {
     const current = (await getBookingById(booking.id)) ?? booking;
     if (current.status === "confirmed") return { state: "confirmed", booking: current, newlyConfirmed: false };
-    if (current.status === "cancelled") return { state: stateOfCancelled(current), booking: current, newlyConfirmed: false };
+    if (current.status === "cancelled") return returnPayment(current, payment);
     return { state: "processing", booking: current, newlyConfirmed: false, resumable: true };
   }
   try {
@@ -213,7 +232,7 @@ export async function finalizePayment(
       provider: property.syncProvider,
       syncType: "push_booking",
       status: "error",
-      message: `${booking.bookingCode}: 予約の確定を保留しています（${reason}）。自動でやり直します。まだ請求はしていません`,
+      message: `${booking.bookingCode}: 予約の確定を保留しています（${reason}）。自動でやり直します`,
     });
     // 待っても直らない種類の失敗（認証切れなど）は、すぐに知らせる
     if (error instanceof ChannelSyncError && !error.retryable) {
@@ -230,8 +249,14 @@ async function registerThenConfirm(booking: Booking, property: Property, adapter
   if (payment.status === "canceled") {
     return closeUnconfirmed(booking, property, payment, "not_completed", "カードの利用枠が取り消されていました");
   }
+  if (payment.status === "refunded") {
+    return closeUnconfirmed(booking, property, payment, "not_completed", "支払いはすでに返金されていました");
+  }
   if (payment.status !== "authorized" && payment.status !== "captured") {
     return { state: "requires_payment", booking, newlyConfirmed: false };
+  }
+  if (!booking.externalBookingId && arrivalPassed(booking, now)) {
+    return closeUnconfirmed(booking, property, payment, "not_completed", "到着日を過ぎてから支払われました");
   }
   if (isOverdue(booking, payment, now)) {
     return closeUnconfirmed(booking, property, payment, "not_completed", "時間内に連携先へ登録できませんでした");
@@ -299,19 +324,26 @@ async function confirmCaptured(booking: Booking, property: Property, payment: Ex
     case "already_confirmed":
       return { state: "confirmed", booking: outcome.booking, newlyConfirmed: false };
     case "conflict":
-      // 返金と取消は confirmBookingPayment で済んでいる。連携先の後始末とお知らせを行う
-      if (mayExistInChannel(outcome.booking)) await cancelPendingInChannel(outcome.booking.id);
-      await notifyNotCompleted(outcome.booking, property, "conflict");
-      return { state: "conflict", booking: outcome.booking, newlyConfirmed: false };
-    default:
+    case "not_completed": {
+      const late = outcome.status === "not_completed";
+      const message = `${booking.bookingCode}: 予約は成立しませんでした（${late ? "到着日を過ぎてから支払われました" : "手続き中に日程が埋まりました"}）。全額を返金します`;
+      await writeSyncLog({ propertyId: property.id, provider: property.syncProvider, syncType: "push_booking", status: "error", message });
+      const refund = await settleRefund(outcome.booking);
+      if (outcome.booking.channelPushStatus === "cancel_pending") await cancelInChannel(booking.id);
+      await notifyNotCompleted(refund.booking, property, outcome.status);
+      if (late) await notifySyncFailure(property, "push_booking", message);
+      return { state: outcome.status, booking: refund.booking, newlyConfirmed: false, resumable: !refund.settled };
+    }
+    default: {
       // 請求の直前に管理画面で取り消されていた場合：返金して、連携先も取り消す
-      await returnPayment(outcome.booking, payment);
+      const result = await returnPayment(outcome.booking, payment);
       if (mayExistInChannel(outcome.booking)) await cancelPendingInChannel(outcome.booking.id);
-      return { state: stateOfCancelled(outcome.booking), booking: outcome.booking, newlyConfirmed: false };
+      return result;
+    }
   }
 }
 
-/** 予約を成立させずに終える：請求しない（または返金）→ 日程を手放す → 連携先の取消 → お知らせ */
+/** 予約を成立させずに終える：利用枠を放す → 不成立を記録して日程を手放す → 請求済みなら返金 → 連携先の取消 → お知らせ */
 async function closeUnconfirmed(
   booking: Booking,
   property: Property,
@@ -319,63 +351,66 @@ async function closeUnconfirmed(
   reason: "conflict" | "not_completed",
   detail: string,
 ): Promise<FinalizeResult> {
-  const refunded = await release(booking, payment);
+  const received = await voidAuthorization(payment);
+  const charged = isCharged(received);
   const now = new Date();
   const inChannel = mayExistInChannel(booking);
   const db = await getDb();
-  const closed = await db
-    .update(bookings)
-    .set({
-      status: "cancelled",
-      cancelledAt: now,
-      cancellationReason: reason === "not_completed" ? NOT_COMPLETED_REASON : refunded ? CONFLICT_CANCELLATION_REASON : CONFLICT_RELEASED_REASON,
-      paymentStatus: refunded ? "refunded" : "unpaid",
-      ...(refunded ? { paidAt: now, refundAmount: refunded, stripeFee: payment.status === "captured" ? payment.fee : null } : {}),
-      ...(inChannel ? { channelPushStatus: "cancel_pending" as const } : { channelPushStatus: "failed" as const, channelPushAttemptedAt: null }),
-      holdExpiresAt: null,
-      finalizeLeaseUntil: null,
-    })
-    .where(and(eq(bookings.id, booking.id), inArray(bookings.status, ["pending_payment", "expired"])));
-  await db
-    .update(dailyInventoryRates)
-    // 連携先の取消が済むまでは、サイトでも閉じておく（済んだら空室を読み直して開ける）
-    .set({ holdBookingId: null, holdExpiresAt: null, ...(inChannel ? { isAvailable: false } : {}) })
-    .where(eq(dailyInventoryRates.holdBookingId, booking.id));
+  const [closed] = await runBatch(db, [
+    db
+      .update(bookings)
+      .set({
+        ...(charged ? receivedAs(booking, received, now) : {}),
+        status: "cancelled",
+        cancelledAt: now,
+        cancellationReason: reason === "not_completed" ? NOT_COMPLETED_REASON : charged ? CONFLICT_CANCELLATION_REASON : CONFLICT_RELEASED_REASON,
+        ...(inChannel ? { channelPushStatus: "cancel_pending" as const } : { channelPushStatus: "failed" as const, channelPushAttemptedAt: null }),
+        holdExpiresAt: null,
+        finalizeLeaseUntil: null,
+      })
+      .where(and(eq(bookings.id, booking.id), inArray(bookings.status, ["pending_payment", "expired"]))),
+    db
+      .update(dailyInventoryRates)
+      // 連携先の取消が済むまでは、サイトでも閉じておく（済んだら空室を読み直して開ける）
+      .set({ holdBookingId: null, holdExpiresAt: null, ...(inChannel ? { isAvailable: false } : {}) })
+      .where(eq(dailyInventoryRates.holdBookingId, booking.id)),
+  ]);
   const current = (await getBookingById(booking.id)) ?? booking;
-  if (closed.rowsAffected > 0) {
-    const message = `${booking.bookingCode}: 予約は成立しませんでした（${detail}）。${refunded ? "全額を返金しました" : "請求はしていません"}`;
-    await writeSyncLog({ propertyId: property.id, provider: property.syncProvider, syncType: "push_booking", status: "error", message });
-    if (inChannel) await cancelInChannel(booking.id);
-    else {
-      await refreshChannelDays(property, booking.checkIn, addDays(booking.checkOut, -1)).catch((error) =>
-        console.error("[finalize] refresh failed", (error as Error).message),
-      );
-    }
-    await notifyNotCompleted(current, property, reason);
-    if (reason === "not_completed") await notifySyncFailure(property, "push_booking", message);
+  if (closed.rowsAffected === 0) {
+    // 先に別の処理が決着させていた
+    if (current.status === "confirmed") return { state: "confirmed", booking: current, newlyConfirmed: false };
+    return returnPayment(current, received);
   }
-  return { state: reason, booking: current, newlyConfirmed: false };
+  const outcome = !charged ? "請求はしていません" : received.status === "refunded" ? "返金済みです" : "全額を返金します";
+  const message = `${booking.bookingCode}: 予約は成立しませんでした（${detail}）。${outcome}`;
+  await writeSyncLog({ propertyId: property.id, provider: property.syncProvider, syncType: "push_booking", status: "error", message });
+  const refund = await settleRefund(current);
+  if (inChannel) await cancelInChannel(booking.id);
+  else if (getChannelAdapter(property).registersBeforeConfirm) {
+    await refreshChannelDays(property, booking.checkIn, addDays(booking.checkOut, -1)).catch((error) =>
+      console.error("[finalize] refresh failed", (error as Error).message),
+    );
+  }
+  await notifyNotCompleted(refund.booking, property, reason);
+  if (reason === "not_completed") await notifySyncFailure(property, "push_booking", message);
+  return { state: reason, booking: refund.booking, newlyConfirmed: false, resumable: !refund.settled };
 }
 
-/** 確定できなかったことをゲストにメールで伝える（失敗しても処理は続ける） */
+/** 確定できなかったことをゲストにメールで伝える（1回だけ。失敗しても処理は続け、次の機会に送り直す） */
 async function notifyNotCompleted(booking: Booking, property: Property, reason: "conflict" | "not_completed") {
+  if (booking.notCompletedEmailSentAt || !booking.cancelledAt || Date.now() - booking.cancelledAt.getTime() > MAIL_RETRY_MS) return;
+  const db = await getDb();
+  const mark = (at: Date | null) => db.update(bookings).set({ notCompletedEmailSentAt: at });
+  const claim = await mark(new Date()).where(and(eq(bookings.id, booking.id), isNull(bookings.notCompletedEmailSentAt)));
+  if (claim.rowsAffected === 0) return;
+  const log = (status: "success" | "warning" | "error", message: string) =>
+    writeSyncLog({ propertyId: property.id, provider: "resend", syncType: "email", status, message: `${booking.bookingCode} 予約不成立のお知らせ${message}` });
   try {
     const sent = await sendBookingNotCompleted(booking, property, reason);
-    await writeSyncLog({
-      propertyId: property.id,
-      provider: "resend",
-      syncType: "email",
-      status: sent ? "success" : "warning",
-      message: `${booking.bookingCode} 予約不成立のお知らせ${sent ? "送信" : "（メール未設定のため送信スキップ）"}`,
-    });
+    await log(sent ? "success" : "warning", sent ? "を送信" : "は送っていません（メールが未設定）");
   } catch (error) {
-    await writeSyncLog({
-      propertyId: property.id,
-      provider: "resend",
-      syncType: "email",
-      status: "error",
-      message: `${booking.bookingCode} 予約不成立のお知らせの送信に失敗: ${(error as Error).message}`,
-    });
+    await mark(null).where(eq(bookings.id, booking.id));
+    await log("error", `を送れませんでした: ${(error as Error).message}`);
   }
 }
 
@@ -398,7 +433,7 @@ export async function completePayment(
   opts: { paymentIntentId?: string | null; demoPaid?: boolean } = {},
 ): Promise<FinalizeResult | null> {
   const result = await finalizePayment(bookingId, opts);
-  if (result?.newlyConfirmed) after(() => runPostConfirmation(bookingId));
+  if (result && needsPostConfirmation(result)) after(() => runPostConfirmation(bookingId));
   else if (result?.resumable) {
     after(async () => {
       for (const ms of RETRY_WAITS_MS) {
@@ -414,7 +449,7 @@ export async function completePayment(
 export async function resumePayment(bookingId: string, opts: { paymentIntentId?: string | null; demoPaid?: boolean } = {}): Promise<boolean> {
   try {
     const result = await finalizePayment(bookingId, opts);
-    if (result?.newlyConfirmed) await runPostConfirmation(bookingId);
+    if (result && needsPostConfirmation(result)) await runPostConfirmation(bookingId);
     return !result?.resumable;
   } catch (error) {
     console.error("[finalize] resume failed", (error as Error).message);
@@ -426,27 +461,10 @@ export async function resumePayment(bookingId: string, opts: { paymentIntentId?:
 export async function settlePayment(bookingId: string, paymentIntentId: string): Promise<FinalizeResult | null> {
   for (let attempt = 0; ; attempt++) {
     const result = await finalizePayment(bookingId, { paymentIntentId });
-    if (result?.newlyConfirmed) after(() => runPostConfirmation(bookingId));
+    if (result && needsPostConfirmation(result)) after(() => runPostConfirmation(bookingId));
     if (!result?.resumable || attempt >= 3) return result;
     await wait(2_500);
   }
-}
-
-/** 途中で止まっている確定処理を再開する（同期・定期処理・カレンダーの閲覧時に呼ばれる） */
-export async function resumePendingPayments(): Promise<void> {
-  const db = await getDb();
-  const stuck = await db
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(
-      and(
-        eq(bookings.status, "pending_payment"),
-        isNotNull(bookings.channelPushAttemptedAt),
-        or(isNull(bookings.finalizeLeaseUntil), lt(bookings.finalizeLeaseUntil, new Date())),
-      ),
-    )
-    .limit(10);
-  for (const { id } of stuck) await resumePayment(id);
 }
 
 /* -------------------------------------------------------------------------- */

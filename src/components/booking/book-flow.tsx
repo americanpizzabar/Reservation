@@ -89,6 +89,8 @@ export function BookFlow(props: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [checkout, setCheckout] = useState<CheckoutData | null>(null);
+  /** 入力中に表示していた合計。決済に進むときの再計算で変わったときだけ入る */
+  const [previousTotal, setPreviousTotal] = useState<number | null>(null);
   const [expired, setExpired] = useState(false);
   const [paying, setPaying] = useState(false);
   const detailsRef = useRef<HTMLDivElement>(null);
@@ -227,8 +229,10 @@ export function BookFlow(props: Props) {
         if (["unavailable", "min_nights", "max_nights", "no_check_in", "no_check_out"].includes(data.error)) setStep(1);
         return;
       }
-      setCheckout(data as CheckoutData);
-      rememberPendingCheckout({ id: (data as CheckoutData).bookingId, token: (data as CheckoutData).accessToken });
+      const created = data as CheckoutData;
+      setCheckout(created);
+      setPreviousTotal(q && q.breakdown.grandTotal !== created.breakdown.grandTotal ? q.breakdown.grandTotal : null);
+      rememberPendingCheckout({ id: created.bookingId, token: created.accessToken });
       setExpired(false);
       setStep(3);
     } catch {
@@ -534,6 +538,14 @@ export function BookFlow(props: Props) {
                 ) : (
                   <>
                     <HoldTimer expiresAt={checkout.holdExpiresAt} label={t("booking.holdTimer")} onExpire={onExpire} />
+                    {previousTotal !== null ? (
+                      <p className="border border-accent px-5 py-4 text-base leading-7 text-fg" role="status">
+                        {t("booking.priceChanged", {
+                          before: formatJPY(previousTotal, locale),
+                          after: formatJPY(checkout.breakdown.grandTotal, locale),
+                        })}
+                      </p>
+                    ) : null}
                     <div className="border border-rule bg-surface p-5 md:p-9">
                       {checkout.paymentMode === "stripe" && checkout.clientSecret && props.stripeKey ? (
                         <StripePayment

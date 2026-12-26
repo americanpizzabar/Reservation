@@ -8,6 +8,8 @@ import { NotCompletedEmail } from "@/emails/not-completed";
 import { OwnerBookingEmail } from "@/emails/owner-booking";
 import { SyncAlertEmail } from "@/emails/sync-alert";
 import { localePrefix } from "@/i18n/routing";
+import { SYNC_TYPE_LABEL } from "@/lib/admin/labels";
+import type { SyncType } from "@/lib/channel-sync/service";
 import { env, getSiteUrl } from "@/lib/env";
 import { sendEmail } from "./send";
 
@@ -19,13 +21,15 @@ function ownerRecipients(property?: Property | null): string[] {
   return [property?.contactEmail, env.ownerEmail].filter((v, i, a): v is string => Boolean(v) && a.indexOf(v) === i);
 }
 
-export async function sendBookingConfirmation(booking: Booking, property: Property): Promise<boolean> {
+/** once: 確定したときの自動送信（やり直しても1通だけ届く）。管理画面からの再送では付けない */
+export async function sendBookingConfirmation(booking: Booking, property: Property, opts: { once?: boolean } = {}): Promise<boolean> {
   const ja = booking.locale === "ja";
   return sendEmail({
     to: booking.guestEmail,
     subject: ja ? `【${property.name}】ご予約確定のお知らせ（${booking.bookingCode}）` : `[${property.name}] Reservation confirmed (${booking.bookingCode})`,
     react: createElement(BookingConfirmationEmail, { booking, property, portalUrl: portalUrl(booking) }),
     replyTo: ownerRecipients(property)[0],
+    idempotencyKey: opts.once ? `booking-confirmed/${booking.id}` : undefined,
   });
 }
 
@@ -36,6 +40,7 @@ export async function sendOwnerBookingNotification(booking: Booking, property: P
     to,
     subject: `【新規予約】${property.name} ${booking.checkIn}〜 ${booking.guestName}様（${booking.bookingCode}）`,
     react: createElement(OwnerBookingEmail, { booking, property, adminUrl: `${getSiteUrl()}/admin/bookings/${booking.id}` }),
+    idempotencyKey: `owner-booking/${booking.id}`,
   });
 }
 
@@ -67,18 +72,20 @@ export async function sendBookingNotCompleted(booking: Booking, property: Proper
       bookingUrl: `${getSiteUrl()}${localePrefix(booking.locale)}/book/${property.slug}?${params}`,
     }),
     replyTo: ownerRecipients(property)[0],
+    idempotencyKey: `booking-closed/${booking.id}`,
   });
 }
 
-export async function sendSyncAlert(input: { property: Property; syncType: string; message: string }): Promise<boolean> {
+export async function sendSyncAlert(input: { property: Property; syncType: SyncType; message: string }): Promise<boolean> {
   const to = ownerRecipients(input.property);
   if (to.length === 0) return false;
+  const kind = SYNC_TYPE_LABEL[input.syncType];
   return sendEmail({
     to,
-    subject: `【同期エラー】${input.property.name}（${input.syncType}）`,
+    subject: `【要確認】${input.property.name}（${kind}）`,
     react: createElement(SyncAlertEmail, {
       propertyName: input.property.name,
-      syncType: input.syncType,
+      kind,
       message: input.message,
       adminUrl: `${getSiteUrl()}/admin/sync`,
     }),

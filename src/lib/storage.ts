@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -23,6 +24,9 @@ function client(): S3Client {
     region: "auto",
     endpoint: `https://${env.r2AccountId}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: env.r2AccessKeyId!, secretAccessKey: env.r2SecretAccessKey! },
+    // 既定のままだと、署名付きURLに「中身が空のファイル」の検査値が入り、実際の写真を送ると断られる
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
   });
   return globalForR2.__luminaR2;
 }
@@ -40,6 +44,8 @@ export function isPublicUploadEnabled(): boolean {
 }
 
 export const PASSPORT_URL_TTL_SECONDS = 300;
+/** 予約が確定するまでの、旅券画像の一時置き場 */
+export const PENDING_PASSPORT_PREFIX = "passports/pending/";
 
 export async function presignUpload(kind: BucketKind, key: string, contentType: string, expiresIn = 600): Promise<string> {
   return getSignedUrl(client(), new PutObjectCommand({ Bucket: bucketName(kind), Key: key, ContentType: contentType }), {
@@ -65,6 +71,18 @@ export async function moveObject(kind: BucketKind, fromKey: string, toKey: strin
   const bucket = bucketName(kind);
   await client().send(new CopyObjectCommand({ Bucket: bucket, CopySource: `${bucket}/${fromKey}`, Key: toKey }));
   await client().send(new DeleteObjectCommand({ Bucket: bucket, Key: fromKey }));
+}
+
+/** 指定した場所にあるファイルの一覧（最大1万件） */
+export async function listObjects(kind: BucketKind, prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let next: string | undefined;
+  do {
+    const page = await client().send(new ListObjectsV2Command({ Bucket: bucketName(kind), Prefix: prefix, ContinuationToken: next }));
+    for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
+    next = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (next && keys.length < 10_000);
+  return keys;
 }
 
 export async function deleteObject(kind: BucketKind, key: string): Promise<void> {

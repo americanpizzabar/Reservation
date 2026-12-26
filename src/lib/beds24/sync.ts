@@ -3,7 +3,7 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { bookings, dailyInventoryRates, properties, type Property } from "@/db/schema";
 import { cancelInChannel } from "@/lib/booking/channel";
-import { resumePendingPayments } from "@/lib/booking/payment";
+import { resumePendingPayments } from "@/lib/booking/upkeep";
 import { getChannelAdapter } from "@/lib/channel-sync";
 import { refreshChannelDays, syncProperty, writeSyncLog } from "@/lib/channel-sync/service";
 import { todayInTokyo, type ISODate } from "@/lib/dates";
@@ -66,7 +66,6 @@ export async function runRequestedSync(propertyId: string, marker: Date, settleM
 
 /** カレンダーが閲覧されたときの更新。取り込んだら true */
 export async function refreshBeds24(property: Property, stale: boolean): Promise<boolean> {
-  await resumePendingPayments();
   const requested = property.channelSyncRequestedAt;
   if (!stale && !requested) return false;
   if (await getChannelAdapter(property).configurationIssue(property.externalPropertyId)) return false;

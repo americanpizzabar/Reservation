@@ -9,7 +9,9 @@
 import { diffDays, eachNight, isISODate, type ISODate } from "./dates";
 import { isPeakNight } from "./holidays";
 
-export const CONSUMPTION_TAX_RATE = 0.1;
+/** 消費税10%（円未満は切り捨て）。小数の誤差で1円ずれないよう、整数の割り算で求める */
+export const taxOn = (net: number): number => Math.floor(net / 10);
+export const taxIncludedIn = (gross: number): number => Math.floor(gross / 11);
 
 export type PriceSource = "override" | "synced" | "fallback";
 
@@ -104,6 +106,20 @@ export function priceForNight(settings: PricingSettings, date: ISODate, row?: Ni
   return { date, basePrice: base, price: applyMultiplier(base, settings.directRateMultiplier), source: "fallback" };
 }
 
+/**
+ * 決済の直前に確かめた宿泊費の合計（掛け率の適用前）を、1泊ごとの金額に分ける。
+ * 分かっている日別の料金の比で配るため、合計が変わっていなければ、日別の金額も変わらない。
+ */
+export function spreadLiveTotal(settings: PricingSettings, rows: NightRateInput[], total: number): NightRateInput[] {
+  const weights = rows.map((r) => r.syncedPrice ?? fallbackBasePrice(settings, r.date));
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (!(sum > 0) || !(total > 0)) return rows;
+  const shares = weights.map((w) => Math.floor((total * w) / sum));
+  // 割り切れない分は、初めの日から1円ずつ足す
+  let rest = Math.round(total) - shares.reduce((s, v) => s + v, 0);
+  return rows.map((row, i) => ({ ...row, syncedPrice: shares[i] + (rest-- > 0 ? 1 : 0) }));
+}
+
 export function effectiveCleaningFee(settings: PricingSettings): number {
   return settings.syncedCleaningFee ?? settings.baseCleaningFee;
 }
@@ -114,11 +130,14 @@ export function priceAddons(
   context: { nights: number; guests: number },
 ): PricedAddon[] {
   const byId = new Map(definitions.map((d) => [d.id, d]));
+  // 同じオプションが分けて送られてきても、合わせた数で上限を確かめる
+  const wanted = new Map<string, number>();
+  for (const sel of selections) wanted.set(sel.addonId, (wanted.get(sel.addonId) ?? 0) + Math.max(1, Math.floor(sel.quantity || 1)));
   const result: PricedAddon[] = [];
-  for (const sel of selections) {
-    const def = byId.get(sel.addonId);
+  for (const [addonId, count] of wanted) {
+    const def = byId.get(addonId);
     if (!def || !def.isActive) continue;
-    const quantity = Math.max(1, Math.min(def.maxQuantity, Math.floor(sel.quantity || 1)));
+    const quantity = Math.max(1, Math.min(def.maxQuantity, count));
     let total: number;
     switch (def.pricingType) {
       case "per_night":
@@ -176,14 +195,10 @@ export function computeBreakdown(input: {
 
   const taxable = accommodationTotal + cleaningFee + addonsTotal;
   const lodgingTax = settings.lodgingTaxPerPersonNight * guests * nightDates.length;
-  const consumptionTaxExclusive =
-    settings.consumptionTaxMode === "exclusive" ? Math.floor(taxable * CONSUMPTION_TAX_RATE) : 0;
+  const consumptionTaxExclusive = settings.consumptionTaxMode === "exclusive" ? taxOn(taxable) : 0;
   const taxTotal = lodgingTax + consumptionTaxExclusive;
   const grandTotal = taxable + taxTotal;
-  const consumptionTaxIncluded =
-    settings.consumptionTaxMode === "exclusive"
-      ? consumptionTaxExclusive
-      : Math.floor((taxable * CONSUMPTION_TAX_RATE) / (1 + CONSUMPTION_TAX_RATE));
+  const consumptionTaxIncluded = settings.consumptionTaxMode === "exclusive" ? consumptionTaxExclusive : taxIncludedIn(taxable);
 
   return {
     nights,

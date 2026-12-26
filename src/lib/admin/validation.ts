@@ -14,15 +14,13 @@ export function isSafeExternalUrl(value: string): boolean {
   }
 }
 
-/** next/image で配信できる画像URL（サイト内パス、R2 公開バケット、許可済みホスト） */
+/** next/image で配信できる画像URL（サイト内のパスと、R2 の公開バケット。next.config.ts の images.remotePatterns と同じ範囲） */
 export function isAllowedMediaUrl(value: string): boolean {
-  if (value.startsWith("/") && !value.startsWith("//")) return true;
+  if (/^\/(?![/\\])/.test(value)) return true;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:") return false;
-    const host = url.hostname.toLowerCase();
-    const r2 = process.env.R2_PUBLIC_BASE_URL ? new URL(process.env.R2_PUBLIC_BASE_URL).hostname.toLowerCase() : null;
-    return host === r2 || host.endsWith(".r2.dev") || host === "images.unsplash.com";
+    const base = process.env.R2_PUBLIC_BASE_URL;
+    return url.protocol === "https:" && Boolean(base) && url.hostname === new URL(base!).hostname;
   } catch {
     return false;
   }

@@ -16,8 +16,8 @@ export async function POST(request: Request) {
     const property = await getPropertyBySlug(input.slug);
     if (!property) return jsonError("not_found", "物件が見つかりません", 404);
     const { breakdown, error } = await quoteStay({ ...input, property });
-    // 旅券画像アップロード等、予約手続き中のみ許可する操作用の短期トークン
-    const { token: quoteToken } = issueToken(`quote:${property.id}`, 60 * 60);
+    // 旅券画像のアップロードを、予約の手続き中だけに限るための目印。入力に時間がかかっても切れないよう長めにする
+    const { token: quoteToken } = issueToken(`quote:${property.id}`, 6 * 60 * 60);
     return Response.json({
       ok: !error,
       error,

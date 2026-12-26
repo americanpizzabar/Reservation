@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { getBookingForGuest } from "@/lib/booking/service";
+import { getBookingForGuest, isReceiptAvailable } from "@/lib/booking/service";
 import { getPropertyById } from "@/lib/properties";
 import { renderReceiptPdf } from "@/lib/receipt";
 import { rateLimit } from "@/lib/api";
@@ -14,9 +14,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/stays/[c
   const { code } = await ctx.params;
   const booking = await getBookingForGuest(code, request.nextUrl.searchParams.get("t"));
   if (!booking) return new Response("Not found", { status: 404 });
-  if (!booking.paidAt || booking.grandTotal - booking.refundAmount <= 0) {
-    return new Response("Receipt is not available for this reservation", { status: 409 });
-  }
+  if (!isReceiptAvailable(booking)) return new Response("Receipt is not available for this reservation", { status: 409 });
   const property = await getPropertyById(booking.propertyId);
   if (!property) return new Response("Not found", { status: 404 });
   const pdf = await renderReceiptPdf(booking, property);

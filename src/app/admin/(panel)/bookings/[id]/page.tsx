@@ -11,7 +11,7 @@ import { BookingStatusBadge, btnOutline, PageHeader, Panel, PaymentStatusBadge, 
 import { channelPushLabel, isRegistering } from "@/lib/admin/labels";
 import { requireAdmin } from "@/lib/auth";
 import { refundPreview } from "@/lib/booking/cancel";
-import { getBookingById, getBookingGuests } from "@/lib/booking/service";
+import { getBookingById, getBookingGuests, isReceiptAvailable } from "@/lib/booking/service";
 import { countryOptions } from "@/lib/countries";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { portalUrl } from "@/lib/email/notifications";
@@ -65,7 +65,7 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
             <Link href="/admin/bookings" className="text-xs text-mist hover:text-amber">
               ← 予約一覧
             </Link>
-            {booking.paidAt ? (
+            {isReceiptAvailable(booking) ? (
               <a href={`/api/admin/bookings/${booking.id}/receipt`} className={btnOutline}>
                 <Download className="h-3.5 w-3.5" /> 領収書PDF
               </a>
@@ -81,6 +81,13 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
         <p role="status" className="mb-6 border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
           予約をキャンセルしました。返金額 {formatJPY(booking.refundAmount)}
           {sp.notified === "1" ? "・ゲストへキャンセル通知を送信しました" : ""}
+        </p>
+      ) : null}
+
+      {booking.refundPendingSince ? (
+        <p className="mb-6 border border-danger/40 bg-danger/5 px-4 py-3 text-sm leading-6 text-mist">
+          この予約は成立しなかったため、お支払い {formatJPY(booking.grandTotal)} の全額をお客様に返金します。返金はまだ終わっていません（{formatDateTime(booking.refundPendingSince, "ja")} から、自動でやり直しています）。
+          急ぐ場合は、Stripe の画面で返金するか、「同期モニター」の「メンテナンス実行」を押してください。
         </p>
       ) : null}
 
@@ -262,9 +269,12 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
           {booking.status !== "cancelled" && booking.status !== "expired" ? (
             <Panel title="キャンセル・返金">
               <CancelBookingForm
+                // 支払いや返金があったら、入力中の返金額も新しい提案に戻す
+                key={`${booking.paymentStatus}/${booking.refundAmount}`}
                 bookingId={booking.id}
                 bookingCode={booking.bookingCode}
                 suggested={preview.refundAmount}
+                refunded={booking.refundAmount}
                 maxRefundable={preview.maxRefundable}
                 daysBefore={preview.daysBefore}
                 refundPercent={preview.refundPercent}

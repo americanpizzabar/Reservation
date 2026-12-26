@@ -5,7 +5,7 @@ import { and, eq, max, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getDb } from "@/db/client";
+import { getDb, runBatch } from "@/db/client";
 import {
   addons,
   ADDON_PRICING_TYPES,
@@ -21,7 +21,8 @@ import { isAllowedMediaUrl, isSafeExternalUrl, parsePolicyJson, splitTags } from
 import { AMENITY_KEYS } from "@/lib/amenities";
 import { requireAdmin } from "@/lib/auth";
 import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
-import { writeSyncLog } from "@/lib/channel-sync/service";
+import { syncProperty, writeSyncLog } from "@/lib/channel-sync/service";
+import { planSourceChange } from "@/lib/channel-sync/source";
 import { isDemoMode } from "@/lib/env";
 import { newId } from "@/lib/ids";
 import { refreshPublicPages } from "@/lib/public-pages";
@@ -226,17 +227,30 @@ export async function updatePropertyAction(_prev: ActionResult, formData: FormDa
   // Beds24 との連携は「Beds24連携」の画面だけで切り替える（部屋の確認と最初の取り込みが必要なため）
   const linked = before.syncProvider === "beds24";
   if (linked !== (parsed.data.syncProvider === "beds24")) return fail("Beds24 との連携の開始と解除は「Beds24連携」から行ってください");
-  await db
-    .update(properties)
-    .set({
-      ...parsed.data,
-      ...(linked ? { externalPropertyId: before.externalPropertyId } : {}),
-      cancellationPolicy: policy,
-      amenities,
-      featureTagsJa: splitTags(String(formData.get("featureTagsJa") ?? "")),
-      featureTagsEn: splitTags(String(formData.get("featureTagsEn") ?? "")),
-    })
-    .where(eq(properties.id, id));
+  if (parsed.data.syncProvider === "mock" && !isDemoMode()) return fail("「デモ」の料金と空室は見本のため、本番のサイトでは選べません");
+  const source = {
+    syncProvider: parsed.data.syncProvider,
+    externalPropertyId: linked ? before.externalPropertyId : parsed.data.externalPropertyId,
+    airbnbIcalUrl: parsed.data.airbnbIcalUrl,
+  };
+  const change = planSourceChange(db, before, source);
+  const [, ...results] = await runBatch(db, [
+    db
+      .update(properties)
+      .set({
+        ...parsed.data,
+        ...source,
+        ...change.patch,
+        cancellationPolicy: policy,
+        amenities,
+        featureTagsJa: splitTags(String(formData.get("featureTagsJa") ?? "")),
+        featureTagsEn: splitTags(String(formData.get("featureTagsEn") ?? "")),
+      })
+      .where(eq(properties.id, id)),
+    ...change.close,
+    ...change.clear,
+  ]);
+  const kept = results.slice(0, change.close.length).reduce((sum, r) => sum + r.rowsAffected, 0);
   await writeSyncLog({
     propertyId: id,
     provider: "admin",
@@ -244,9 +258,20 @@ export async function updatePropertyAction(_prev: ActionResult, formData: FormDa
     status: "success",
     message: `物件情報を更新: ${parsed.data.name}（${session.user.email}）`,
   });
+  const notes = kept ? [`取り込んだ予約などで閉じていた${kept}日は、「オーナーブロック」として閉じたままにしています。空いている日は「カレンダー」で解除してください`] : [];
+  // 取り込み元を変えたときは、すぐに取り込んで結果を知らせる（入力の誤りに、その場で気づけるように）
+  let failed = false;
+  if (change.reads.length) {
+    const [updated] = await db.select().from(properties).where(eq(properties.id, id)).limit(1);
+    for (const result of Object.values(await syncProperty(updated, change.reads))) {
+      failed ||= !result.ok;
+      notes.push(result.message);
+    }
+  }
   refreshPublicPages();
   refresh();
-  return ok("保存しました");
+  const message = ["保存しました", ...notes].join("。");
+  return failed ? fail(message) : ok(message);
 }
 
 const createSchema = propertySchema.pick({

@@ -19,11 +19,8 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     qualities: [60, 75, 85],
-    remotePatterns: [
-      ...(r2PublicHost ? [{ protocol: "https" as const, hostname: r2PublicHost }] : []),
-      { protocol: "https", hostname: "*.r2.dev" },
-      { protocol: "https", hostname: "images.unsplash.com" },
-    ],
+    // 外部の画像は、自分の R2 だけ（ほかの人の画像の変換に使われないように。lib/admin/validation.ts の isAllowedMediaUrl と同じ範囲）
+    remotePatterns: r2PublicHost ? [{ protocol: "https", hostname: r2PublicHost }] : [],
   },
   // 領収書PDF（日本語）生成用フォントを関数バンドルへ同梱
   outputFileTracingIncludes: {
@@ -38,6 +35,8 @@ const nextConfig: NextConfig = {
       { key: "X-Content-Type-Options", value: "nosniff" },
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      // 他のサイトへの埋め込み、リンクの基準やフォームの送り先の書き換え、プラグインの実行を防ぐ
+      { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
     ];
     return [

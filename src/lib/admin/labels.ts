@@ -1,4 +1,5 @@
 import type { AddonPricingType, Booking, BookingPurpose, ChannelPushStatus, LicenseType, MediaCategory, SyncProvider } from "@/db/schema";
+import type { SyncType } from "@/lib/channel-sync/service";
 
 export const MEDIA_CATEGORY_LABEL: Record<MediaCategory, string> = {
   exterior: "外観",
@@ -31,6 +32,19 @@ export const PROVIDER_LABEL: Record<SyncProvider, string> = {
   beds24: "Beds24 連携（Phase 2）",
   manual: "手動（同期なし）",
   mock: "デモ（疑似Airbnb）",
+};
+
+/** 記録とお知らせメールの種別 */
+export const SYNC_TYPE_LABEL: Record<SyncType, string> = {
+  rates: "空室・料金",
+  ical_import: "iCal取込",
+  quote_verify: "決済前検証",
+  push_booking: "予約登録",
+  cancel_booking: "予約取消",
+  refund: "返金",
+  maintenance: "メンテナンス",
+  email: "メール",
+  audit: "操作ログ",
 };
 
 const CHANNEL_PUSH_LABEL: Record<ChannelPushStatus, string> = {

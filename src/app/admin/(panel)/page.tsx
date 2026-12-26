@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookingStatusBadge, Empty, LogStatusBadge, PageHeader, Panel, Stat, rowCls, tableWrap, td, th } from "@/components/admin/ui";
+import { securityAdvice } from "@/lib/admin/advice";
 import { dashboardData } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -14,6 +15,7 @@ export default async function AdminDashboard() {
   await requireAdmin();
   const data = await dashboardData();
   const monthLabel = `${Number(data.today.slice(5, 7))}月`;
+  const advice = securityAdvice();
 
   return (
     <>
@@ -26,6 +28,22 @@ export default async function AdminDashboard() {
           </Link>
         }
       />
+
+      {advice.length ? (
+        <Panel title="安全のためにおすすめする設定" className="mb-8 border-amber/60">
+          <dl className="space-y-4 text-sm">
+            {advice.map(({ name, reason }) => (
+              <div key={name} className="grid gap-1 lg:grid-cols-[15rem_1fr] lg:gap-6">
+                <dt className="break-all font-mono text-xs leading-6 text-amber">{name}</dt>
+                <dd className="leading-6 text-mist">{reason}。</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-5 text-xs leading-6 text-fog">
+            Vercel の Settings → Environment Variables で値を入れ、もう一度デプロイすると反映されます。鍵やパスワードは、メールやチャットに書かないでください。
+          </p>
+        </Panel>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label={`${monthLabel}の売上（返金控除後）`} value={formatJPY(data.revenue)} hint={`チェックイン基準・確定 ${data.confirmedCount}件`} />

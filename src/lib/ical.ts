@@ -1,7 +1,7 @@
 /**
  * iCal（RFC 5545）の最小実装：Airbnb等のエクスポートを取り込み、自社予約をエクスポートする。
  */
-import { addDays, eachNight, todayInTokyo, type ISODate } from "./dates";
+import { addDays, eachNight, isISODate, maxDate, minDate, todayInTokyo, type ISODate } from "./dates";
 
 export type IcalEvent = {
   uid?: string;
@@ -22,18 +22,28 @@ function escapeText(value: string): string {
 function parseIcalDate(raw: string): ISODate | undefined {
   const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(raw.trim());
   if (!m) return undefined;
-  if (!m[4]) return `${m[1]}-${m[2]}-${m[3]}`;
-  if (m[7] === "Z") {
-    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0)));
-    return todayInTokyo(d);
-  }
-  return `${m[1]}-${m[2]}-${m[3]}`;
+  const date = `${m[1]}-${m[2]}-${m[3]}`;
+  if (!isISODate(date)) return undefined;
+  if (m[7] !== "Z") return date;
+  return todayInTokyo(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0))));
 }
 
-export function parseIcal(text: string): IcalEvent[] {
+/** 期間の長さ（"P3D" など）を泊数に直す */
+function parseIcalDuration(raw: string): number | undefined {
+  const m = /^\+?P(?:(\d{1,4})W)?(?:(\d{1,4})D)?(?:T(?:(\d{1,5})H)?(?:\d{1,5}M)?(?:\d{1,5}S)?)?$/.exec(raw.trim().toUpperCase());
+  if (!m || /^\+?PT?$/.test(raw.trim().toUpperCase())) return undefined;
+  return Math.max(1, Number(m[1] ?? 0) * 7 + Number(m[2] ?? 0) + Math.floor(Number(m[3] ?? 0) / 24));
+}
+
+/**
+ * iCal の予定を読み取る。
+ * incomplete: 日付が読み取れない・繰り返しの予定など、正しく取り込めなかった予定の数（ふさぐ日が足りないおそれがある）
+ */
+export function readIcal(text: string): { events: IcalEvent[]; incomplete: number } {
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n[ \t]/g, "").split("\n");
   const events: IcalEvent[] = [];
-  let current: Partial<IcalEvent> | null = null;
+  let incomplete = 0;
+  let current: (Partial<IcalEvent> & { nights?: number; broken?: boolean }) | null = null;
   for (const rawLine of lines) {
     const line = rawLine.trimEnd();
     if (!line) continue;
@@ -43,9 +53,10 @@ export function parseIcal(text: string): IcalEvent[] {
     }
     if (line.toUpperCase() === "END:VEVENT") {
       if (current?.start) {
-        const end = current.end && current.end > current.start ? current.end : addDays(current.start, 1);
+        const end = current.end && current.end > current.start ? current.end : addDays(current.start, current.nights ?? 1);
         events.push({ uid: current.uid, summary: current.summary, status: current.status, start: current.start, end });
       }
+      if (current && current.status !== "CANCELLED" && (!current.start || current.broken)) incomplete++;
       current = null;
       continue;
     }
@@ -60,6 +71,15 @@ export function parseIcal(text: string): IcalEvent[] {
         break;
       case "DTEND":
         current.end = parseIcalDate(value);
+        if (!current.end) current.broken = true;
+        break;
+      case "DURATION":
+        current.nights = parseIcalDuration(value);
+        if (!current.nights) current.broken = true;
+        break;
+      case "RRULE":
+      case "RDATE":
+        current.broken = true;
         break;
       case "UID":
         current.uid = value.trim();
@@ -72,15 +92,17 @@ export function parseIcal(text: string): IcalEvent[] {
         break;
     }
   }
-  return events;
+  return { events, incomplete };
 }
 
-/** イベントからブロックすべき「泊」の集合を作る（キャンセル済みイベントは除外） */
-export function blockedNightsFromEvents(events: IcalEvent[]): Set<ISODate> {
+export const parseIcal = (text: string): IcalEvent[] => readIcal(text).events;
+
+/** 予定からふさぐ「泊」の集合を作る（取り消された予定は除く。from〜to の外は、長い予定でも数えない） */
+export function blockedNightsFromEvents(events: IcalEvent[], from: ISODate, to: ISODate): Set<ISODate> {
   const nights = new Set<ISODate>();
   for (const ev of events) {
     if (ev.status === "CANCELLED") continue;
-    for (const d of eachNight(ev.start, ev.end)) nights.add(d);
+    for (const d of eachNight(maxDate(ev.start, from), minDate(ev.end, addDays(to, 1)))) nights.add(d);
   }
   return nights;
 }

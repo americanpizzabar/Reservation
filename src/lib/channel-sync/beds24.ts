@@ -55,13 +55,18 @@ export class Beds24Adapter implements ChannelSyncAdapter {
       fetchCalendar(roomId, from, to),
       fetchAvailability(roomId, from, to),
     ]);
+    // 連携した後に Beds24 の通貨が変えられた場合：外貨の金額を円として売らないよう、取り込まない
+    const currency = room.info?.currency ?? "JPY";
+    if (settings.priceColumn > 0 && currency !== "JPY") {
+      throw new Beds24Error(`Beds24 の物件の通貨が ${currency} です。日本円（JPY）に戻すか、「Beds24連携」で「サイトの料金を使う」を選んでください`, "config");
+    }
     const { days, summary } = toDailyRates({ ranges, availability, from, to, settings, room: room.info });
     const warnings: string[] = [];
     if (settings.priceColumn > 0 && summary.priced === 0) {
       warnings.push(`Beds24 の「料金${settings.priceColumn}」に金額が1日も入っていないため、すべての日を受付停止にしています`);
     }
     return {
-      currency: room.info?.currency ?? "JPY",
+      currency,
       cleaningFee: settings.useCleaningFee ? (room.info?.cleaningFee ?? null) : null,
       days,
       warnings,

@@ -24,12 +24,17 @@ const g = globalThis as unknown as Globals;
 export type TestSite = {
   db: Database;
   property: schema.Property;
-  /** 物件の設定を変えて、最新の内容を返す */
+  /** 物件の設定を変えて（空なら変えずに）、最新の内容を読み直す */
   configure: (values: Partial<schema.NewProperty>) => Promise<schema.Property>;
   /** 日別の在庫・料金を書き込む */
   setDays: (days: Record<string, Partial<typeof schema.dailyInventoryRates.$inferInsert>>) => Promise<void>;
-  /** 何文目のデータベース操作で失敗させるか（1 = 次の文）。null で元に戻す */
-  failAt: (n: number | null) => void;
+  /** 決済の代役をつなぐ（テスト用の鍵） */
+  useStripe: (stripe: Stripe) => void;
+  /**
+   * 何回目のデータベース操作で失敗させるか（1 = 次の操作）。null で元に戻し、失敗が起きていたかを返す。
+   * when が after なら、書き込みは済んだのに応答だけが届かない失敗にする
+   */
+  failAt: (n: number | null, when?: "before" | "after") => boolean;
   close: () => void;
 };
 
@@ -37,10 +42,13 @@ export async function openTestSite(): Promise<TestSite> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lumina-test-"));
   const raw = createClient({ url: `file:${path.join(dir, "site.db")}` });
   let countdown: number | null = null;
-  const tick = () => {
-    if (countdown == null) return;
-    countdown -= 1;
-    if (countdown === 0) throw new Error("database connection lost (test)");
+  let failsAfter = false;
+  let failed = false;
+  /** この操作で失敗させる番か */
+  const tick = () => countdown != null && --countdown === 0;
+  const fail = () => {
+    failed = true;
+    throw new Error("database connection lost (test)");
   };
   const client = new Proxy(raw, {
     get(target, key) {
@@ -48,8 +56,11 @@ export async function openTestSite(): Promise<TestSite> {
       if (typeof value !== "function") return value;
       if (key !== "execute" && key !== "batch" && key !== "transaction") return value.bind(target);
       return async (...args: unknown[]) => {
-        tick();
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
+        const failing = tick();
+        if (failing && !failsAfter) fail();
+        const result = await (value as (...a: unknown[]) => unknown).apply(target, args);
+        if (failing) fail();
+        return result;
       };
     },
   }) as Client;
@@ -66,7 +77,7 @@ export async function openTestSite(): Promise<TestSite> {
     db,
     property: first,
     async configure(values) {
-      await db.update(schema.properties).set(values);
+      if (Object.keys(values).length) await db.update(schema.properties).set(values);
       [site.property] = await db.select().from(schema.properties);
       return site.property;
     },
@@ -81,14 +92,23 @@ export async function openTestSite(): Promise<TestSite> {
           });
       }
     },
-    failAt(n) {
+    useStripe(stripe) {
+      g.__luminaStripe = stripe;
+      process.env.STRIPE_SECRET_KEY = "sk_test_x";
+      process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_x";
+    },
+    failAt(n, when = "before") {
+      const happened = failed;
       countdown = n;
+      failsAfter = when === "after";
+      failed = false;
+      return happened;
     },
     close() {
       raw.close();
       g.__luminaDb = undefined;
       g.__luminaStripe = undefined;
-      delete process.env.TURSO_DATABASE_URL;
+      for (const name of ["TURSO_DATABASE_URL", "STRIPE_SECRET_KEY", "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"]) delete process.env[name];
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

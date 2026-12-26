@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte } from "drizzle-orm";
 import type { NextRequest } from "next/server";
 import { getDb } from "@/db/client";
 import { bookings, properties } from "@/db/schema";
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   const conditions = [
     includeUnpaid ? inArray(bookings.status, ["confirmed", "cancelled", "pending_payment"]) : isNotNull(bookings.paidAt),
     basis === "paid"
-      ? and(gte(bookings.paidAt, new Date(`${from}T00:00:00+09:00`)), lte(bookings.paidAt, new Date(`${addDays(to, 1)}T00:00:00+09:00`)))
+      ? and(gte(bookings.paidAt, new Date(`${from}T00:00:00+09:00`)), lt(bookings.paidAt, new Date(`${addDays(to, 1)}T00:00:00+09:00`)))
       : and(gte(bookings.checkIn, from), lte(bookings.checkIn, to)),
     ...(propertyId ? [eq(bookings.propertyId, propertyId)] : []),
   ];

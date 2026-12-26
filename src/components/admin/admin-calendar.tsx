@@ -121,7 +121,7 @@ export function AdminCalendar({ propertyId, days, today, beds24 }: { propertyId:
             <span className="text-amber">上書</span>＝手動設定（最優先）
           </span>
           <span>
-            <span className="text-danger/80">既定</span>＝同期失敗時のデフォルト単価
+            <span className="text-danger/80">既定</span>＝物件に登録したデフォルト単価（取り込んだ料金がない日）
           </span>
           <span>クリックで開始日、もう一度クリック（またはShift+クリック）で終了日を選択</span>
         </div>
@@ -159,7 +159,7 @@ export function AdminCalendar({ propertyId, days, today, beds24 }: { propertyId:
             <ActionForm action={updateCalendarAction} className="mt-2">
               {hidden}
               <input type="hidden" name="op" value="clearOverride" />
-              <SubmitButton className={`${btnOutline} w-full`}>上書きを解除（同期価格に戻す）</SubmitButton>
+              <SubmitButton className={`${btnOutline} w-full`}>上書きを解除（元の料金に戻す）</SubmitButton>
             </ActionForm>
           </div>
 

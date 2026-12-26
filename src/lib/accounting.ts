@@ -24,9 +24,9 @@ function paidDate(b: Booking): string {
   return b.paidAt ? todayInTokyo(b.paidAt) : "";
 }
 
-/** 受領額（返金控除後） */
+/** 受領額（返金控除後）。成立しなかった予約の支払いは、全額を返すため受領額に数えない */
 export function receivedAmount(b: Booking): number {
-  return b.paidAt ? b.grandTotal - b.refundAmount : 0;
+  return b.paidAt && !b.refundPendingSince ? b.grandTotal - b.refundAmount : 0;
 }
 
 export function netAmount(b: Booking): number | null {

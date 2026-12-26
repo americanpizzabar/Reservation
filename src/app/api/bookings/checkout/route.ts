@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { handleApiError, jsonError, rateLimit, readJson, stayRequestSchema } from "@/lib/api";
+import { handleApiError, jsonError, readJson, sharedRateLimit, singleLine, stayRequestSchema, visitorKey } from "@/lib/api";
 import { abandonPendingBooking, createCheckout, requiresPassport, type GuestInput } from "@/lib/booking/service";
 import { isR2Enabled } from "@/lib/env";
 import { getPropertyBySlug } from "@/lib/properties";
@@ -7,14 +7,14 @@ import { readToken } from "@/lib/signing";
 import { ALLOWED_IMAGE_TYPES, MAX_PASSPORT_BYTES, headObject } from "@/lib/storage";
 
 const guestSchema = z.object({
-  fullName: z.string().trim().min(1).max(100),
+  fullName: singleLine(100).pipe(z.string().min(1)),
   email: z.union([z.email().max(200), z.literal("")]).optional(),
-  phone: z.string().trim().max(40).optional(),
-  address: z.string().trim().min(1).max(300),
-  occupation: z.string().trim().min(1).max(100),
+  phone: singleLine(40).optional(),
+  address: singleLine(300).pipe(z.string().min(1)),
+  occupation: singleLine(100).pipe(z.string().min(1)),
   nationality: z.string().trim().regex(/^[A-Za-z]{2}$/),
   hasJapaneseAddress: z.boolean(),
-  passportNumber: z.string().trim().max(30).optional(),
+  passportNumber: singleLine(30).optional(),
   passportUploadToken: z.string().max(600).optional(),
 });
 
@@ -31,7 +31,8 @@ const checkoutSchema = stayRequestSchema.extend({
  * 決済直前のライブ検証 → 日程の仮ロック（10分）→ PaymentIntent 生成
  */
 export async function POST(request: Request) {
-  const limited = rateLimit(request, "checkout", 12, 10 * 60_000);
+  // 支払わずに日程を押さえ直し続けて、カレンダーを塞ぐことができないよう、1日の回数も限る
+  const limited = (await sharedRateLimit(request, "checkout", 12, 10 * 60_000)) ?? (await sharedRateLimit(request, "checkout-day", 40, 86_400_000));
   if (limited) return limited;
   const input = await readJson(request, checkoutSchema);
   if (input instanceof Response) return input;
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
       locale: input.locale,
       specialRequests: input.specialRequests,
       guests,
+      clientKey: visitorKey(request),
     });
     return Response.json(result, { status: 201 });
   } catch (error) {

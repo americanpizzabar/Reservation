@@ -3,6 +3,7 @@ import { updatePropertyAction } from "@/app/admin/_actions/properties";
 import { LICENSE_LABEL, PROVIDER_LABEL } from "@/lib/admin/labels";
 import { AMENITIES } from "@/lib/amenities";
 import { normalizePolicy } from "@/lib/cancellation";
+import { isDemoMode } from "@/lib/env";
 import { ActionForm, SubmitButton } from "./forms";
 import { PolicyEditor } from "./policy-editor";
 import { inputCls, labelCls, selectCls, textareaCls } from "./ui";
@@ -94,7 +95,7 @@ export function PropertyForm({ property }: { property: Property }) {
       <Section title="料金・税">
         <Text name="directRateMultiplier" label="自社サイト掛け率" type="number" step="0.01" hint="Airbnb価格に対する倍率（例：0.95 = 5%引き）" />
         <Text name="minNightsDefault" label="最低宿泊数（既定）" type="number" />
-        <Text name="fallbackWeekdayPrice" label="デフォルト単価・平日（円）" type="number" hint="同期失敗時のフェイルセーフ" />
+        <Text name="fallbackWeekdayPrice" label="デフォルト単価・平日（円）" type="number" hint="取り込んだ料金がない日と、3日以上取り込めていない日に使います" />
         <Text name="fallbackWeekendPrice" label="デフォルト単価・週末/祝前日（円）" type="number" />
         <Text name="baseCleaningFee" label="清掃費（円）" type="number" hint="同期で取得できた場合は同期値を優先" />
         <Text name="lodgingTaxPerPersonNight" label="宿泊税等（1人1泊・円）" type="number" hint="課税されない地域は0（サイトの文章からも宿泊税の記載が消えます）" />
@@ -174,7 +175,8 @@ export function PropertyForm({ property }: { property: Property }) {
               <span className={labelCls}>同期方式</span>
               <select name="syncProvider" defaultValue={property.syncProvider} className={selectCls}>
                 {Object.entries(PROVIDER_LABEL)
-                  .filter(([k]) => k !== "beds24")
+                  // 「デモ」の料金と空室は見本のため、本番のサイトでは選べない
+                  .filter(([k]) => k !== "beds24" && (k !== "mock" || isDemoMode()))
                   .map(([k, label]) => (
                     <option key={k} value={k}>
                       {label}

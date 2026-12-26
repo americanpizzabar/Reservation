@@ -75,6 +75,7 @@ export type RefundableBooking = {
 export type RefundCalculation = {
   daysBefore: number;
   refundPercent: number;
+  /** これから返す額（規定で返す合計 − 返金済みの額） */
   refundAmount: number;
   maxRefundable: number;
 };
@@ -83,15 +84,17 @@ export function calculateRefund(booking: RefundableBooking, policy: Cancellation
   const normalized = normalizePolicy(policy);
   const daysBefore = diffDays(today, booking.checkIn);
   const percent = daysBefore < 0 ? 0 : refundPercentFor(normalized, daysBefore);
-  const rate = percent / 100;
-  const stayPart = Math.floor((booking.accommodationTotal + booking.addonsTotal) * rate);
-  const cleaningPart = normalized.refundCleaningFee && daysBefore >= 0 ? booking.cleaningFee : Math.floor(booking.cleaningFee * rate);
-  const lodgingTaxPart = normalized.refundLodgingTax && daysBefore >= 0 ? booking.lodgingTax : Math.floor(booking.lodgingTax * rate);
+  // 小数の誤差で1円少なくならないよう、整数のまま掛けてから割る
+  const share = (amount: number) => Math.floor((amount * percent) / 100);
+  const stayPart = share(booking.accommodationTotal + booking.addonsTotal);
+  const cleaningPart = normalized.refundCleaningFee && daysBefore >= 0 ? booking.cleaningFee : share(booking.cleaningFee);
+  const lodgingTaxPart = normalized.refundLodgingTax && daysBefore >= 0 ? booking.lodgingTax : share(booking.lodgingTax);
   const taxableBase = booking.accommodationTotal + booking.addonsTotal + booking.cleaningFee;
   const consumptionPart =
     taxableBase > 0 ? Math.floor((booking.consumptionTaxExclusive * (stayPart + cleaningPart)) / taxableBase) : 0;
   const maxRefundable = Math.max(0, booking.grandTotal - booking.refundAmount);
-  const refundAmount = Math.min(maxRefundable, stayPart + cleaningPart + lodgingTaxPart + consumptionPart);
+  // 規定で返す合計から、すでに返金した分を差し引く
+  const refundAmount = Math.max(0, Math.min(maxRefundable, stayPart + cleaningPart + lodgingTaxPart + consumptionPart - booking.refundAmount));
   return { daysBefore, refundPercent: percent, refundAmount, maxRefundable };
 }
 

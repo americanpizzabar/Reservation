@@ -1,6 +1,6 @@
 import { after, type NextRequest } from "next/server";
 import { jsonError, rateLimit } from "@/lib/api";
-import { refreshIfStale } from "@/lib/channel-sync/service";
+import { runUpkeep } from "@/lib/booking/upkeep";
 import { addDays, diffDays, isISODate, todayInTokyo } from "@/lib/dates";
 import { BOOKING_WINDOW_DAYS } from "@/lib/pricing";
 import { buildPublicCalendar, getPropertyBySlug } from "@/lib/properties";
@@ -27,10 +27,10 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/villas/[
   if (diffDays(from, to) > 400) to = addDays(from, 400);
 
   const days = await buildPublicCalendar(property, from, to);
-  // Hobby プランの Cron（1日1回）を補完：古いキャッシュは応答後にバックグラウンド更新
+  // 1日1回の定期処理を補う：止まっている手続きの再開と、古くなった空室・料金の更新を、応答を返した後に行う
   after(async () => {
     try {
-      if (await refreshIfStale(property)) refreshPublicPages();
+      if (await runUpkeep(property)) refreshPublicPages();
     } catch (error) {
       console.error("[calendar] refresh failed", error);
     }

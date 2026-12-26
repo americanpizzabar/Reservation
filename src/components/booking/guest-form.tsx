@@ -61,6 +61,7 @@ export function GuestForm({
 }) {
   const t = useTranslations("booking");
   const tc = useTranslations("common");
+  const te = useTranslations("errors");
   const primary = index === 0;
   const id = (f: string) => `g${index}-${f}`;
   const passport = needsPassport(value);
@@ -71,6 +72,10 @@ export function GuestForm({
     if (!file || !quoteToken) return;
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
     const contentType = file.type || MIME_BY_EXT[ext] || "application/octet-stream";
+    const fail = (code?: string) => {
+      setUpload("error");
+      setUploadError(code && te.has(code) ? te(code) : t("errorGeneric"));
+    };
     setUpload("uploading");
     setUploadError(null);
     try {
@@ -80,18 +85,17 @@ export function GuestForm({
         body: JSON.stringify({ quoteToken, contentType, size: file.size }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message ?? "upload failed");
+      if (!res.ok) return fail(data.error);
       if (!data.enabled) {
         setUpload("idle");
         return;
       }
       const put = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: file });
-      if (!put.ok) throw new Error(`upload failed (${put.status})`);
+      if (!put.ok) return fail();
       onChange({ passportUploadToken: data.keyToken, passportFileName: file.name });
       setUpload("done");
-    } catch (error) {
-      setUpload("error");
-      setUploadError((error as Error).message);
+    } catch {
+      fail();
     }
   }
 

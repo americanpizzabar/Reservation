@@ -6,8 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import type { Booking, Property } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
-import { getBookingForGuest, isPinVisible } from "@/lib/booking/service";
-import { describePolicy, normalizePolicy } from "@/lib/cancellation";
+import { getBookingForGuest, isPinVisible, isReceiptAvailable } from "@/lib/booking/service";
+import { bookingPolicy } from "@/lib/booking/cancel";
+import { describePolicy } from "@/lib/cancellation";
 import { formatDate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById, localized, operatorName } from "@/lib/properties";
@@ -26,7 +27,7 @@ function icsDataUri(booking: Booking, property: Property, title: string, address
     d.setUTCHours((h || 0) - 9, m || 0, 0, 0);
     return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   };
-  const esc = (v: string) => v.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
+  const esc = (v: string) => v.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -78,11 +79,11 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  const policyLines = describePolicy(normalizePolicy(property.cancellationPolicy), locale, booking.taxTotal);
+  const policyLines = describePolicy(bookingPolicy(booking, property), locale, booking.taxTotal);
   const address = locale === "en" && property.addressEn ? property.addressEn : property.address;
   // 緯度・経度は公開ページ用のおおよその値なので、ここでは住所で検索する
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.address.replace(/[（(].*?[)）]/g, "").trim())}`;
-  const receiptAvailable = Boolean(booking.paidAt) && booking.grandTotal - booking.refundAmount > 0;
+  const receiptAvailable = isReceiptAvailable(booking);
   const active = booking.status === "confirmed";
   const addonNames = booking.selectedAddons.map((a) => `${locale === "en" ? a.nameEn : a.nameJa}${a.quantity > 1 ? ` ×${a.quantity}` : ""}`);
 

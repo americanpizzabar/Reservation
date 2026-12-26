@@ -4,7 +4,7 @@ import { AdminCalendar } from "@/components/admin/admin-calendar";
 import { btnOutline, PageHeader, selectCls } from "@/components/admin/ui";
 import { adminCalendarMonth, listAllProperties } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
-import { addMonths, firstOfMonth, formatDateTime, todayInTokyo } from "@/lib/dates";
+import { addMonths, diffDays, firstOfMonth, formatDateTime, isISODate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 
 export const metadata: Metadata = { title: "カレンダー・料金" };
@@ -23,8 +23,8 @@ export default async function AdminCalendarPage({ searchParams }: PageProps<"/ad
   }
   const property = props.find((p) => p.id === sp.property) ?? props[0];
   const today = todayInTokyo();
-  const monthParam = typeof sp.month === "string" && /^\d{4}-\d{2}$/.test(sp.month) ? `${sp.month}-01` : firstOfMonth(today);
-  const month = firstOfMonth(monthParam);
+  const requested = `${sp.month}-01`;
+  const month = isISODate(requested) && Math.abs(diffDays(today, requested)) < 3660 ? requested : firstOfMonth(today);
   const days = await adminCalendarMonth(property, month);
   const link = (m: string) => `/admin/calendar?property=${property.id}&month=${m.slice(0, 7)}`;
   const label = `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`;

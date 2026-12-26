@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import type { Booking } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
 import { finalizePayment, type PaymentState } from "@/lib/booking/payment";
-import { runPostConfirmation } from "@/lib/booking/post-confirm";
+import { needsPostConfirmation, runPostConfirmation } from "@/lib/booking/post-confirm";
 import { getBookingById } from "@/lib/booking/service";
 import { formatDate } from "@/lib/dates";
 import { isEmailEnabled } from "@/lib/env";
@@ -30,11 +30,10 @@ type Resolved = {
 };
 
 async function resolveState(booking: Booking, paymentIntentId?: string): Promise<Resolved> {
-  if (booking.status === "confirmed") return { state: "confirmed", booking, registering: false };
   try {
     const result = await finalizePayment(booking.id, { paymentIntentId });
     if (!result) return { state: "requires_payment", booking, registering: false };
-    if (result.newlyConfirmed) after(() => runPostConfirmation(booking.id));
+    if (needsPostConfirmation(result)) after(() => runPostConfirmation(booking.id));
     return { state: result.state, booking: result.booking, registering: Boolean(result.resumable) };
   } catch (error) {
     console.error("[complete] finalize failed", error);

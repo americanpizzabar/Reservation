@@ -23,7 +23,7 @@ export function LoginForm({ defaultEmail }: { defaultEmail: string }) {
       setPending(false);
       setError(
         error.status === 429
-          ? "ログイン試行が多すぎます。1分ほど待ってから再度お試しください。"
+          ? "ログインの試行が多すぎます。15分ほどたってから、もう一度お試しください。"
           : "メールアドレスまたはパスワードが正しくありません。",
       );
       return;

@@ -29,8 +29,13 @@ export function signingSecret(): string {
   return env.betterAuthSecret ?? (globalForKey.__luminaSigningKey ??= fallbackSecret());
 }
 
+/** 用途ごとの鍵。ログインの署名に使う鍵を、そのまま他の用途に使い回さない */
+function derivedKey(salt: string, purpose: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", signingSecret(), salt, purpose, 32));
+}
+
 export function sign(payload: string): string {
-  return createHmac("sha256", signingSecret()).update(payload).digest("base64url");
+  return createHmac("sha256", derivedKey("lumina-sign", "v1")).update(payload).digest("base64url");
 }
 
 export function verifySignature(payload: string, signature: string | null | undefined): boolean {
@@ -60,9 +65,7 @@ export function readToken(token: string | null | undefined): string | null {
 /* 保存時の暗号化（外部サービスのトークンをDBに置くため）                          */
 /*   AES-256-GCM。鍵は署名鍵から用途ごとに派生させる                               */
 /* -------------------------------------------------------------------------- */
-function encryptionKey(purpose: string): Buffer {
-  return Buffer.from(hkdfSync("sha256", signingSecret(), "lumina-secret-box", purpose, 32));
-}
+const encryptionKey = (purpose: string) => derivedKey("lumina-secret-box", purpose);
 
 export function sealSecret(plain: string, purpose: string): string {
   const iv = randomBytes(12);

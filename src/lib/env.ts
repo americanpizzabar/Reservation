@@ -9,6 +9,20 @@ function read(name: string): string | undefined {
   return v && v.trim() !== "" ? v.trim() : undefined;
 }
 
+/** 整数の環境変数。数字でない値は既定値にし、範囲の外の値は端に寄せる */
+function readInt(name: string, fallback: number, min: number, max: number): number {
+  const value = Number(read(name) ?? fallback);
+  return Math.min(max, Math.max(min, Number.isFinite(value) ? Math.round(value) : fallback));
+}
+
+/** はい／いいえの環境変数。読み取れない値は、未設定と同じ扱いにする */
+function readFlag(name: string): boolean | undefined {
+  const value = read(name)?.toLowerCase() ?? "";
+  if (["true", "1", "yes", "on"].includes(value)) return true;
+  if (["false", "0", "no", "off"].includes(value)) return false;
+  return undefined;
+}
+
 export const env = {
   /** Vercel のプレビューでは、試し操作で本番のデータを変えないよう、接続情報があっても使わない（デモとして動く） */
   get tursoUrl() {
@@ -69,15 +83,14 @@ export const env = {
     return read("CRON_SECRET");
   },
   get holdMinutes() {
-    return Number(read("HOLD_MINUTES") ?? 10);
+    return readInt("HOLD_MINUTES", 10, 5, 60);
   },
   get syncDaysAhead() {
-    return Math.min(540, Math.max(30, Number(read("SYNC_DAYS_AHEAD") ?? 365)));
+    return readInt("SYNC_DAYS_AHEAD", 365, 30, 540);
   },
   /** 決済前に空室を確認できないとき予約を止めるか（未設定なら同期方式ごとの既定に従う：Beds24 は止める） */
   get strictLiveVerify(): boolean | undefined {
-    const v = read("STRICT_LIVE_VERIFY");
-    return v === undefined ? undefined : v === "true";
+    return readFlag("STRICT_LIVE_VERIFY");
   },
   get allowDemoPayments() {
     return read("ALLOW_DEMO_PAYMENTS") === "true";
@@ -91,7 +104,7 @@ export const env = {
       priceStrategy: (read("AIRBNB_PRICE_STRATEGY") ?? "calendar") as "calendar" | "feed" | "sampling",
       priceFeedUrl: read("AIRBNB_PRICE_FEED_URL"),
       priceFeedToken: read("AIRBNB_PRICE_FEED_TOKEN"),
-      sampleDays: Number(read("AIRBNB_PRICE_SAMPLE_DAYS") ?? 60),
+      sampleDays: readInt("AIRBNB_PRICE_SAMPLE_DAYS", 60, 0, 365),
       locale: read("AIRBNB_LOCALE") ?? "ja",
     };
   },

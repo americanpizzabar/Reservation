@@ -29,6 +29,13 @@
       "when": 1798274865422,
       "tag": "0003_beds24",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798311097593,
+      "tag": "0004_booking_safety",
+      "breakpoints": true
     }
   ]
 }

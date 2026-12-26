@@ -76,5 +76,19 @@ export const bundledMigrations: BundledMigration[] = [
       "\nALTER TABLE `properties` ADD `beds24_status` text;",
       "\nALTER TABLE `properties` ADD `channel_sync_requested_at` integer;"
     ]
+  },
+  {
+    "tag": "0004_booking_safety",
+    "folderMillis": 1798311097593,
+    "hash": "6b6da105b335cb8b6e1a7095641b86d54b6ca3269145c6467490725ef515b1fd",
+    "sql": [
+      "CREATE TABLE `rate_limits` (\n\t`key` text PRIMARY KEY NOT NULL,\n\t`count` integer NOT NULL,\n\t`reset_at` integer NOT NULL\n);\n",
+      "\nALTER TABLE `bookings` ADD `refund_pending_since` integer;",
+      "\nALTER TABLE `bookings` ADD `cancellation_policy` text;",
+      "\nALTER TABLE `bookings` ADD `owner_notified_at` integer;",
+      "\nALTER TABLE `bookings` ADD `not_completed_email_sent_at` integer;",
+      "\nALTER TABLE `bookings` ADD `client_key` text;",
+      "\nALTER TABLE `daily_inventory_rates` ADD `price_synced_at` integer;"
+    ]
   }
 ];

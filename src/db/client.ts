@@ -62,6 +62,11 @@ export async function getDb(): Promise<Database> {
   return h.db;
 }
 
+/** 複数の文を1つのトランザクションで順に実行する（途中で失敗したら、すべてなかったことになる）。戻り値は文ごとの結果 */
+export function runBatch(db: Database, statements: unknown[]): Promise<{ rowsAffected: number }[]> {
+  return db.batch(statements as unknown as Parameters<Database["batch"]>[0]) as unknown as Promise<{ rowsAffected: number }[]>;
+}
+
 export function getRawClient(): Client {
   return holder().client;
 }
