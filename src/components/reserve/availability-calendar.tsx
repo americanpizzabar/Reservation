@@ -39,6 +39,20 @@ type Props = {
 const BOOKING_WINDOW_DAYS = 365;
 const MAX_STAY_NIGHTS = 30;
 
+/** 空室データを取得。電波の途切れなど一時的な失敗は、少し待って1回だけやり直す */
+async function fetchDays(url: string): Promise<CalendarDayData[]> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      return ((await res.json()) as { days: CalendarDayData[] }).days;
+    } catch (error) {
+      if (attempt > 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
+  }
+}
+
 /** チェックアウト日として見たときの状態（チェックイン日選択済み・チェックアウト未選択のときのみ） */
 type CheckoutState = "ok" | "tooShort" | "blocked";
 
@@ -50,7 +64,6 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
   const cursor = shown < monthStart(today) ? monthStart(today) : shown;
   const [days, setDays] = useState<Map<string, CalendarDayData>>(new Map());
   const loadedMonths = useRef(new Set<string>());
-  const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const lastDate = addDaysISO(today, BOOKING_WINDOW_DAYS);
@@ -73,24 +86,19 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
       missing.forEach((m) => loadedMonths.current.add(m));
       const from = missing[0];
       const to = monthEnd(missing[missing.length - 1]);
-      setLoading(true);
       setFailed(false);
       try {
         // 決済画面から離れた手続きの仮押さえが残っていれば先に解放（自分の仮押さえで満室表示にならないように）
         await releasePendingCheckout();
-        const res = await fetch(`/api/villas/${slug}/calendar?from=${from}&to=${to}`);
-        if (!res.ok) throw new Error(String(res.status));
-        const data = (await res.json()) as { days: CalendarDayData[] };
+        const loaded = await fetchDays(`/api/villas/${slug}/calendar?from=${from}&to=${to}`);
         setDays((prev) => {
           const next = new Map(prev);
-          for (const d of data.days) next.set(d.date, d);
+          for (const d of loaded) next.set(d.date, d);
           return next;
         });
       } catch {
         missing.forEach((m) => loadedMonths.current.delete(m));
         setFailed(true);
-      } finally {
-        setLoading(false);
       }
     },
     [slug],
@@ -174,6 +182,9 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
   );
 
   const rangeEnd = checkOut ?? (selectingCheckOut && hover && checkoutStateOf(hover) === "ok" ? hover : null);
+  /** 空室データがまだ届いていない月（満室と見分けがつくよう、薄く表示して取り消し線は付けない） */
+  const isPending = (month: string) =>
+    !failed && monthGrid(month).some((d) => d !== null && d >= today && d <= lastDate && !days.has(d));
   const visibleDates = useMemo(() => visibleMonths.flatMap((m) => monthGrid(m).filter((d): d is string => Boolean(d))), [visibleMonths]);
   const showMinStayLegend = !selectingCheckOut && visibleDates.some((d) => isNightAvailable(d) && minNightsFor(d) > 1);
   const canPrev = cursor > monthStart(today);
@@ -196,15 +207,29 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
         </button>
       </div>
 
+      {failed ? (
+        <div role="alert" className="mt-4 text-center">
+          <button type="button" onClick={() => void load(visibleMonths)} className="cursor-pointer border border-alert px-4 py-2 text-sm leading-6 text-alert">
+            {t("loadingFailed")}
+          </button>
+        </div>
+      ) : null}
+
       {selectingCheckOut && checkIn && checkInMinNights > 1 ? (
         <p className="mx-auto mt-4 w-fit border border-accent px-4 py-2 text-center text-sm leading-6 text-accent" role="status">
           {t("minNightsNotice", { count: checkInMinNights, date: formatShortDate(checkIn, locale) })}
         </p>
       ) : null}
 
-      <div className={cn("mt-6 grid gap-x-10 gap-y-10 transition-opacity duration-500 md:grid-cols-2 xl:gap-x-14", loading && days.size === 0 && "opacity-40")}>
+      <div className="mt-6 grid gap-x-10 gap-y-10 md:grid-cols-2 xl:gap-x-14">
         {visibleMonths.map((month, mi) => (
-          <div key={month} role="group" aria-label={formatMonthTitle(month, locale)} className={cn(mi === 1 && !showNextOnMobile && "hidden md:block")}>
+          <div
+            key={month}
+            role="group"
+            aria-label={formatMonthTitle(month, locale)}
+            aria-busy={isPending(month)}
+            className={cn("transition-opacity duration-500", isPending(month) && "opacity-50", mi === 1 && !showNextOnMobile && "hidden md:block")}
+          >
             <p className="mb-5 text-center font-display text-[1.6rem] font-medium leading-none text-fg" aria-hidden>
               {formatMonthTitle(month, locale)}
             </p>
@@ -221,6 +246,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                 const info = days.get(date);
                 const past = date < today || date > lastDate;
                 const available = !past && info?.status === "available";
+                const booked = !past && info !== undefined && !available;
                 const coState = selectingCheckOut ? checkoutStateOf(date) : null;
                 const checkoutCandidate = coState === "ok";
                 const tooShort = coState === "tooShort";
@@ -242,7 +268,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                       ? t("minNights", { count: nightMin })
                       : undefined;
                 const [before, after] = longDateAround(date, locale);
-                const status = isStart ? t("checkInDay") : isEnd ? t("checkOutDay") : available ? t("available") : past ? "" : t("unavailable");
+                const status = isStart ? t("checkInDay") : isEnd ? t("checkOutDay") : available ? t("available") : booked ? t("unavailable") : "";
                 return (
                   <button
                     key={date}
@@ -264,7 +290,7 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
                   >
                     {showMinStayMark ? <span aria-hidden className="lamp absolute right-1.5 top-2 h-1.5! w-1.5!" /> : null}
                     <span className="sr-only">{before}</span>
-                    <span className={cn("leading-none tabular-nums", !available && !past && !checkoutCandidate && !isStart && !isEnd && "line-through")}>
+                    <span className={cn("leading-none tabular-nums", booked && !checkoutCandidate && !isStart && !isEnd && "line-through")}>
                       {Number(date.slice(8))}
                     </span>
                     <span className="sr-only">
@@ -307,11 +333,6 @@ export function AvailabilityCalendar({ slug, today, checkIn, checkOut, onChange,
             <span className="lamp h-1.5! w-1.5!" aria-hidden />
             {t("minStayLegend")}
           </span>
-        ) : null}
-        {failed ? (
-          <button type="button" onClick={() => void load(visibleMonths)} className="text-link cursor-pointer text-alert">
-            {t("loadingFailed")}
-          </button>
         ) : null}
         {checkIn ? (
           <button type="button" onClick={() => onChange(null, null)} className="text-link ml-auto cursor-pointer">
