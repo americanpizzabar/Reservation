@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { BookingError } from "@/lib/booking/service";
+import { isISODate } from "@/lib/dates";
 
 /** API 共通ユーティリティ */
 export function jsonError(code: string, message: string, status = 400, details?: unknown): Response {
@@ -67,7 +68,8 @@ export function rateLimit(request: Request, bucket: string, max: number, windowM
 /* -------------------------------------------------------------------------- */
 /* 共通スキーマ                                                                 */
 /* -------------------------------------------------------------------------- */
-export const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+/** 暦にある日付だけを受け付ける */
+export const isoDateSchema = z.string().refine(isISODate, "YYYY-MM-DD");
 
 export const addonSelectionSchema = z.array(
   z.object({ addonId: z.string().min(1).max(64), quantity: z.number().int().min(1).max(99) }),

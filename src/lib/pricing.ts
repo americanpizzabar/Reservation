@@ -6,7 +6,7 @@
  *   - Airbnb等から同期した synced_price があれば BasePrice として採用
  *   - キャッシュが無い／期限切れの日は曜日別デフォルト単価（平日・週末/祝前日）を BasePrice とする
  */
-import { diffDays, eachNight, type ISODate } from "./dates";
+import { diffDays, eachNight, isISODate, type ISODate } from "./dates";
 import { isPeakNight } from "./holidays";
 
 export const CONSUMPTION_TAX_RATE = 0.1;
@@ -266,19 +266,18 @@ export type StayValidationError =
 export const MAX_STAY_NIGHTS = 30;
 export const BOOKING_WINDOW_DAYS = 365;
 
-export function validateStay(input: {
+type StayRequest = {
   checkIn: ISODate;
   checkOut: ISODate;
   adults: number;
   children: number;
   maxGuests: number;
-  minNightsDefault: number;
   today: ISODate;
-  /** チェックイン日からチェックアウト日まで（チェックアウト不可の日を見るため、当日も含める） */
-  rows: Map<ISODate, InventoryRowLike>;
-  now: Date;
-  ignoreHoldFor?: string;
-}): StayValidationError | null {
+};
+
+/** 日付と人数だけで分かる条件。空室や料金を調べる前に確かめ、対象にならない期間の計算や照会をしない */
+export function validateRequest(input: StayRequest): StayValidationError | null {
+  if (!isISODate(input.checkIn) || !isISODate(input.checkOut)) return { code: "invalid_dates" };
   const nights = diffDays(input.checkIn, input.checkOut);
   if (!(nights > 0)) return { code: "invalid_dates" };
   if (input.checkIn < input.today) return { code: "past_date" };
@@ -287,6 +286,19 @@ export function validateStay(input: {
   if (input.adults < 1 || input.adults + input.children > input.maxGuests) {
     return { code: "max_guests", maxGuests: input.maxGuests };
   }
+  return null;
+}
+
+export function validateStay(input: StayRequest & {
+  minNightsDefault: number;
+  /** チェックイン日からチェックアウト日まで（チェックアウト不可の日を見るため、当日も含める） */
+  rows: Map<ISODate, InventoryRowLike>;
+  now: Date;
+  ignoreHoldFor?: string;
+}): StayValidationError | null {
+  const invalid = validateRequest(input);
+  if (invalid) return invalid;
+  const nights = diffDays(input.checkIn, input.checkOut);
   const arrival = input.rows.get(input.checkIn);
   if (arrival?.noCheckIn) return { code: "no_check_in" };
   const minNights = effectiveMinNights(arrival, input.minNightsDefault);

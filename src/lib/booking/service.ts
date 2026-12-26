@@ -14,7 +14,7 @@ import { releaseExpiredHolds, verifyBeforeCheckout, writeSyncLog } from "@/lib/c
 import { eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
-import { computeBreakdown, validateStay, type AddonSelection, type PriceBreakdown, type StayValidationError } from "@/lib/pricing";
+import { computeBreakdown, validateRequest, validateStay, type AddonSelection, type PriceBreakdown, type StayValidationError } from "@/lib/pricing";
 import { getActiveAddons, getInventoryRows, pricingSettings, toNightRateInput } from "@/lib/properties";
 import { bookingState } from "@/lib/site-stage";
 import { getStripe } from "@/lib/stripe";
@@ -46,21 +46,32 @@ export type QuoteResult = {
   error: StayValidationError | null;
 };
 
+const requestOf = ({ property, checkIn, checkOut, adults, children }: QuoteInput) => ({
+  checkIn,
+  checkOut,
+  adults,
+  children,
+  maxGuests: property.maxGuests,
+  today: todayInTokyo(),
+});
+
+/** 受け付けられない日付・人数のときの見積り（0泊・0円） */
+function emptyBreakdown({ property, checkIn, adults, children }: QuoteInput): PriceBreakdown {
+  return computeBreakdown({ settings: pricingSettings(property), checkIn, checkOut: checkIn, adults, children, rows: [] });
+}
+
 /** 見積り計算（キャッシュ在庫ベース・副作用なし） */
 export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: string } = {}): Promise<QuoteResult> {
   const { property } = input;
+  const invalid = validateRequest(requestOf(input));
+  if (invalid) return { breakdown: emptyBreakdown(input), error: invalid };
   // チェックアウト日の条件（チェックアウト不可の日）も見るため、最後の泊の翌日まで読む
-  const rows = await getInventoryRows(property.id, input.checkIn, input.checkOut > input.checkIn ? input.checkOut : input.checkIn);
+  const rows = await getInventoryRows(property.id, input.checkIn, input.checkOut);
   const allAddons = await getActiveAddons(property.id);
   const addonDefs = allAddons.filter((a) => a.purposes.includes(input.purpose));
   const error = validateStay({
-    checkIn: input.checkIn,
-    checkOut: input.checkOut,
-    adults: input.adults,
-    children: input.children,
-    maxGuests: property.maxGuests,
+    ...requestOf(input),
     minNightsDefault: property.minNightsDefault,
-    today: todayInTokyo(),
     rows,
     now: new Date(),
     ignoreHoldFor: opts.ignoreHoldFor,
@@ -126,6 +137,8 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   if (bookingState(property) === "closed") throw new BookingError("booking_closed", "オンライン予約の受付はまだ始まっていません", undefined, 503);
   const paymentMode: "stripe" | "demo" = isStripeEnabled() ? "stripe" : "demo";
 
+  const invalid = validateRequest(requestOf(input));
+  if (invalid) throw new BookingError(invalid.code, undefined, invalid);
   const guestsTotal = input.adults + input.children;
   if (input.guests.length !== guestsTotal) throw new BookingError("guest_info", "宿泊者全員の情報が必要です");
   const primary = input.guests[0];

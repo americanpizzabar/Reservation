@@ -1,7 +1,8 @@
 import { after, type NextRequest } from "next/server";
-import { jsonError } from "@/lib/api";
+import { jsonError, rateLimit } from "@/lib/api";
 import { refreshIfStale } from "@/lib/channel-sync/service";
 import { addDays, diffDays, isISODate, todayInTokyo } from "@/lib/dates";
+import { BOOKING_WINDOW_DAYS } from "@/lib/pricing";
 import { buildPublicCalendar, getPropertyBySlug } from "@/lib/properties";
 import { refreshPublicPages } from "@/lib/public-pages";
 
@@ -10,6 +11,8 @@ import { refreshPublicPages } from "@/lib/public-pages";
  * 日別の空室状況と算出済み料金（掛け率・上書き価格適用後）
  */
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/villas/[slug]/calendar">) {
+  const limited = rateLimit(request, "calendar", 240, 60_000);
+  if (limited) return limited;
   const { slug } = await ctx.params;
   const property = await getPropertyBySlug(slug);
   if (!property) return jsonError("not_found", "物件が見つかりません", 404);
@@ -17,7 +20,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/villas/[
   const today = todayInTokyo();
   const fromParam = request.nextUrl.searchParams.get("from");
   const toParam = request.nextUrl.searchParams.get("to");
-  const from = isISODate(fromParam) && fromParam >= addDays(today, -31) ? fromParam : today;
+  const last = addDays(today, 2 * BOOKING_WINDOW_DAYS);
+  const from = isISODate(fromParam) && fromParam >= addDays(today, -31) && fromParam <= last ? fromParam : today;
   let to = isISODate(toParam) ? toParam : addDays(from, 92);
   if (to < from) return jsonError("invalid_range", "期間指定が正しくありません");
   if (diffDays(from, to) > 400) to = addDays(from, 400);

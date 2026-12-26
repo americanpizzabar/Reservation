@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQuote, type QuoteResponse } from "@/components/booking/use-quote";
 import { useToday } from "@/components/reserve/use-today";
 import { usePathname } from "@/i18n/navigation";
-import { todayInTokyo } from "@/lib/dates";
+import { isISODate, todayInTokyo } from "@/lib/dates";
 
 /** 公開中の物件のうち、予約UIで使う項目（サーバーから渡す） */
 export type StayHouse = {
@@ -42,7 +42,6 @@ type StayContextValue = {
 const StayContext = createContext<StayContextValue | null>(null);
 
 const STORAGE_KEY = "lumina_stay";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function clampGuests(adults: number, children: number, max: number): [number, number] {
   const a = Math.max(1, Math.min(max, Math.floor(adults) || 1));
@@ -56,12 +55,12 @@ function restore(maxGuests: number): StaySelection | null {
     const checkIn = get("checkIn") ?? "";
     const checkOut = get("checkOut") ?? "";
     const adultsRaw = get("adults");
-    const valid = DATE_RE.test(checkIn) && checkIn >= today;
+    const valid = isISODate(checkIn) && checkIn >= today;
     if (!valid && !adultsRaw) return null;
     const [adults, children] = clampGuests(Number(adultsRaw ?? 2), Number(get("children") ?? 0), maxGuests);
     return {
       checkIn: valid ? checkIn : null,
-      checkOut: valid && DATE_RE.test(checkOut) && checkOut > checkIn ? checkOut : null,
+      checkOut: valid && isISODate(checkOut) && checkOut > checkIn ? checkOut : null,
       adults,
       children,
     };
