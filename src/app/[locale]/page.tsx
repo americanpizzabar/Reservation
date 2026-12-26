@@ -69,7 +69,7 @@ export default async function HomePage({ params }: PageProps<"/[locale]">) {
       <Light locale={locale} />
       <Rooms locale={locale} />
       <PlanTeaser locale={locale} />
-      <Rates />
+      <Rates property={property} />
       <Occasions property={property} locale={locale} />
       <Place property={property} locale={locale} />
       <Questions property={property} locale={locale} />

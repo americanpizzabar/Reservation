@@ -72,7 +72,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
       payment={{ mode: paymentMode, publishableKey: paymentMode === "stripe" ? (env.stripePublishableKey ?? null) : null }}
       uploadEnabled={isR2Enabled()}
       demo={isDemoMode()}
-      policyLines={describePolicy(normalizePolicy(property.cancellationPolicy), locale)}
+      policyLines={describePolicy(normalizePolicy(property.cancellationPolicy), locale, property.lodgingTaxPerPersonNight)}
       houseRules={[
         t("guide.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }),
         ...localized(property, "houseRules", locale)

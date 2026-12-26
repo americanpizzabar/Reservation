@@ -26,7 +26,7 @@ export default async function GuidePage({ params }: PageProps<"/[locale]/guide">
   const property = await getSiteProperty();
   if (!property) return <NotReady />;
   const t = await getTranslations();
-  const policy = policyTable(property.cancellationPolicy, locale);
+  const policy = policyTable(property.cancellationPolicy, locale, property.lodgingTaxPerPersonNight);
   const rules = localized(property, "houseRules", locale)
     .split("\n")
     .map((l) => l.trim())

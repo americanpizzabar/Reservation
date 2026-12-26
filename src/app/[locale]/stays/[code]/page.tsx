@@ -78,7 +78,7 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  const policyLines = describePolicy(normalizePolicy(property.cancellationPolicy), locale);
+  const policyLines = describePolicy(normalizePolicy(property.cancellationPolicy), locale, booking.taxTotal);
   const address = locale === "en" && property.addressEn ? property.addressEn : property.address;
   // 緯度・経度は公開ページ用のおおよその値なので、ここでは住所で検索する
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.address.replace(/[（(].*?[)）]/g, "").trim())}`;

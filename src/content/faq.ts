@@ -8,7 +8,8 @@ export type FaqItem = { id: string; q: string; a: string; link?: "location" | "g
 export function faqItems(p: Property, locale: string): FaqItem[] {
   const ja = locale === "ja";
   const free = fullRefundDays(p.cancellationPolicy);
-  const policy = describePolicy(normalizePolicy(p.cancellationPolicy), locale);
+  const taxed = p.lodgingTaxPerPersonNight > 0;
+  const policy = describePolicy(normalizePolicy(p.cancellationPolicy), locale, p.lodgingTaxPerPersonNight);
   return [
     {
       id: "private",
@@ -57,8 +58,8 @@ export function faqItems(p: Property, locale: string): FaqItem[] {
       id: "price",
       q: ja ? "表示料金のほかに費用はかかりますか？" : "Are there any extra charges?",
       a: ja
-        ? "お支払い前に、宿泊料金・清掃費・宿泊税をすべて含む総額を表示します。オプションを追加した場合のみ加算されます。"
-        : "You see the full total before you pay, with the nightly rate, cleaning fee and lodging tax included. Only options you add yourself cost more.",
+        ? `お支払い前に、宿泊料金と清掃費${taxed ? "、宿泊税" : ""}をすべて含む総額を表示します。オプションを追加した場合のみ加算されます。`
+        : `You see the full total before you pay, with the nightly rate${taxed ? ", cleaning fee and lodging tax" : " and cleaning fee"} included. Only options you add yourself cost more.`,
     },
     {
       id: "cancel",

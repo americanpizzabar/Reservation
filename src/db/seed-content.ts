@@ -1,7 +1,8 @@
 /**
  * LUMINA FUJI の初期データ。管理画面から自由に編集・差し替えできます。
  * 内容は Airbnb の掲載情報と物件写真（src/content/photos.ts）に基づきます。
- * 運営者名・インボイス番号・料金・清掃費・宿泊税・キャンセル規定・オプションは仮の値です。
+ * 運営者名・インボイス番号・料金・清掃費・キャンセル規定・オプションは仮の値です。
+ * 宿泊税は、山中湖村で導入を確認できていないため 0 にしています（課税される場合は管理画面で1人1泊の金額を入力）。
  */
 import { GALLERY_ORDER, PHOTOS, photoUrl, type PhotoKey } from "@/content/photos";
 import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
@@ -92,7 +93,7 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       fallbackWeekdayPrice: 58000,
       fallbackWeekendPrice: 78000,
       minNightsDefault: 1,
-      lodgingTaxPerPersonNight: 200,
+      lodgingTaxPerPersonNight: 0,
       consumptionTaxMode: "inclusive",
       cancellationPolicy: DEFAULT_CANCELLATION_POLICY,
       // 掲載情報で確認できた設備のみ

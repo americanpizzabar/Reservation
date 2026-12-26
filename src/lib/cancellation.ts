@@ -117,9 +117,18 @@ function policyRange(rules: CancellationRule[], i: number, locale: string): stri
       : `${rule.daysBefore} to ${prev.daysBefore - 1} days before check-in`;
 }
 
-/** 清掃費・宿泊税の扱い */
-function policyFeeNote(policy: CancellationPolicy, locale: string): string {
+/** 清掃費・宿泊税の扱い（宿泊税のかからない予約では、宿泊税に触れない） */
+function policyFeeNote(policy: CancellationPolicy, locale: string, lodgingTax: number): string {
   const ja = locale === "ja";
+  if (lodgingTax <= 0) {
+    return policy.refundCleaningFee
+      ? ja
+        ? "清掃費はキャンセル時に全額返金"
+        : "The cleaning fee is refunded in full"
+      : ja
+        ? "清掃費にも返金率を適用"
+        : "The refund rate also applies to the cleaning fee";
+  }
   if (policy.refundCleaningFee && policy.refundLodgingTax) {
     return ja ? "清掃費・宿泊税等はキャンセル時に全額返金" : "Cleaning fee and lodging taxes are refunded in full";
   }
@@ -132,20 +141,20 @@ function policyFeeNote(policy: CancellationPolicy, locale: string): string {
   return ja ? "清掃費・宿泊税等にも返金率を適用" : "The refund rate also applies to the cleaning fee and lodging taxes";
 }
 
-/** 規定を表にするための行（期間と返金率）と、清掃費・宿泊税の扱い */
-export function policyTable(policy: Partial<CancellationPolicy> | null | undefined, locale: string) {
+/** 規定を表にするための行（期間と返金率）と、清掃費・宿泊税の扱い。lodgingTax は宿泊税の額（0なら記載しない） */
+export function policyTable(policy: Partial<CancellationPolicy> | null | undefined, locale: string, lodgingTax: number) {
   const p = normalizePolicy(policy);
   // 最後の規定より直前のキャンセルは返金なし（refundPercentFor と同じ扱い）なので、その行も示す
   const last = p.rules.at(-1);
   const rules = last && last.daysBefore > 0 ? [...p.rules, { daysBefore: 0, refundPercent: 0 }] : p.rules;
   return {
     rows: rules.map((rule, i) => ({ range: policyRange(rules, i, locale), refundPercent: rule.refundPercent })),
-    feeNote: policyFeeNote(p, locale),
+    feeNote: policyFeeNote(p, locale, lodgingTax),
   };
 }
 
-export function describePolicy(policy: CancellationPolicy, locale: string): string[] {
-  const { rows, feeNote } = policyTable(policy, locale);
+export function describePolicy(policy: CancellationPolicy, locale: string, lodgingTax: number): string[] {
+  const { rows, feeNote } = policyTable(policy, locale, lodgingTax);
   return [
     ...rows.map(({ range, refundPercent: p }) =>
       locale === "ja"

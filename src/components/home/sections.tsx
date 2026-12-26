@@ -200,7 +200,7 @@ export async function PlanTeaser({ locale }: { locale: string }) {
   );
 }
 
-export async function Rates() {
+export async function Rates({ property }: { property: Property }) {
   const t = await getTranslations("home");
   const points = ["fee", "live", "pay", "receipt"] as const;
   return (
@@ -208,7 +208,7 @@ export async function Rates() {
       <div className="wrap">
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end lg:gap-8">
           <h2 className="h-section lg:col-span-6">{t("ratesTitle")}</h2>
-          <p className="body lg:col-span-5 lg:col-start-8">{t("ratesBody")}</p>
+          <p className="body lg:col-span-5 lg:col-start-8">{t(property.lodgingTaxPerPersonNight > 0 ? "ratesBodyWithTax" : "ratesBody")}</p>
         </div>
         <div className="-mx-5 mt-12 sm:mx-0 lg:mt-14">
           <RatesPanel />

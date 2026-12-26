@@ -97,7 +97,7 @@ export function PropertyForm({ property }: { property: Property }) {
         <Text name="fallbackWeekdayPrice" label="デフォルト単価・平日（円）" type="number" hint="同期失敗時のフェイルセーフ" />
         <Text name="fallbackWeekendPrice" label="デフォルト単価・週末/祝前日（円）" type="number" />
         <Text name="baseCleaningFee" label="清掃費（円）" type="number" hint="同期で取得できた場合は同期値を優先" />
-        <Text name="lodgingTaxPerPersonNight" label="宿泊税等（1人1泊・円）" type="number" hint="不要な地域は0" />
+        <Text name="lodgingTaxPerPersonNight" label="宿泊税等（1人1泊・円）" type="number" hint="課税されない地域は0（サイトの文章からも宿泊税の記載が消えます）" />
         <label>
           <span className={labelCls}>消費税の表示</span>
           <select name="consumptionTaxMode" defaultValue={property.consumptionTaxMode} className={selectCls}>
