@@ -17,6 +17,7 @@ import {
 } from "@/components/admin/ui";
 import { BOOKING_STATUSES, type BookingStatus } from "@/db/schema";
 import { BOOKINGS_PAGE_SIZE, listAllProperties, listBookings } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { formatDate, formatDateTime, isISODate } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 
@@ -25,6 +26,7 @@ export const metadata: Metadata = { title: "予約管理" };
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 export default async function AdminBookingsPage({ searchParams }: PageProps<"/admin/bookings">) {
+  await requireAdmin();
   const sp = await searchParams;
   const status = (BOOKING_STATUSES as readonly string[]).includes(str(sp.status) ?? "") ? (str(sp.status) as BookingStatus) : "all";
   const filters = {

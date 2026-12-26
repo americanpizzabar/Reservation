@@ -3,12 +3,14 @@ import Link from "next/link";
 import { AdminCalendar } from "@/components/admin/admin-calendar";
 import { btnOutline, PageHeader, selectCls } from "@/components/admin/ui";
 import { adminCalendarMonth, listAllProperties } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { addMonths, firstOfMonth, formatDateTime, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 
 export const metadata: Metadata = { title: "カレンダー・料金" };
 
 export default async function AdminCalendarPage({ searchParams }: PageProps<"/admin/calendar">) {
+  await requireAdmin();
   const sp = await searchParams;
   const props = await listAllProperties();
   if (props.length === 0) {

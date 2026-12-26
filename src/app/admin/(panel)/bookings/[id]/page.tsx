@@ -9,6 +9,7 @@ import { CopyButton } from "@/components/admin/copy-button";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { BookingStatusBadge, btnOutline, PageHeader, Panel, PaymentStatusBadge, rowCls, tableWrap, td, th } from "@/components/admin/ui";
 import { channelPushLabel, isRegistering } from "@/lib/admin/labels";
+import { requireAdmin } from "@/lib/auth";
 import { refundPreview } from "@/lib/booking/cancel";
 import { getBookingById, getBookingGuests } from "@/lib/booking/service";
 import { countryOptions } from "@/lib/countries";
@@ -33,6 +34,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export default async function AdminBookingDetail({ params, searchParams }: PageProps<"/admin/bookings/[id]">) {
+  await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const booking = await getBookingById(id);
   if (!booking) notFound();

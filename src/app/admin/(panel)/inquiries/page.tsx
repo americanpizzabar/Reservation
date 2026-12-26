@@ -4,6 +4,7 @@ import { updateInquiryStatusAction } from "@/app/admin/_actions/inquiries";
 import { Empty, PageHeader, rowCls, tableWrap, td, th } from "@/components/admin/ui";
 import { PURPOSE_LABEL } from "@/lib/admin/labels";
 import { listInquiries } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ export const metadata: Metadata = { title: "お問い合わせ" };
 const STATUS = { new: "未対応", in_progress: "対応中", closed: "完了" } as const;
 
 export default async function InquiriesPage({ searchParams }: PageProps<"/admin/inquiries">) {
+  await requireAdmin();
   const sp = await searchParams;
   const status = sp.status === "new" || sp.status === "in_progress" || sp.status === "closed" ? sp.status : undefined;
   const rows = await listInquiries(status);

@@ -15,6 +15,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { BookingStatusBadge, btnDanger, btnOutline, btnPrimary, inputCls, labelCls, PageHeader, Panel, Stat } from "@/components/admin/ui";
 import { BEDS24_SCOPE_LABEL, channelPushLabel } from "@/lib/admin/labels";
 import { channelAttention, listAllProperties } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { fetchRooms, getConnection, refreshTokenOf } from "@/lib/beds24/client";
 import { beds24WebhookUrl, connectionPrerequisite } from "@/lib/beds24/connection";
 import { missingScopes, REQUIRED_SCOPES } from "@/lib/beds24/mapping";
@@ -86,6 +87,7 @@ function InviteCodeGuide() {
 }
 
 export default async function Beds24Page({ searchParams }: PageProps<"/admin/beds24">) {
+  await requireAdmin();
   const sp = await searchParams;
   const prerequisite = connectionPrerequisite();
   const [connection, all, siteProperty, attention] = await Promise.all([getConnection(), listAllProperties(), getSiteProperty(), channelAttention()]);

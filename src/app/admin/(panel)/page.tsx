@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BookingStatusBadge, Empty, LogStatusBadge, PageHeader, Panel, Stat, rowCls, tableWrap, td, th } from "@/components/admin/ui";
 import { dashboardData } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: "ダッシュボード" };
 const d = (v: string) => formatDate(v, "ja", { year: undefined });
 
 export default async function AdminDashboard() {
+  await requireAdmin();
   const data = await dashboardData();
   const monthLabel = `${Number(data.today.slice(5, 7))}月`;
 

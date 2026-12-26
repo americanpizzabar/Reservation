@@ -18,6 +18,7 @@ import { btnGhost, btnOutline, Field, inputCls, labelCls, PageHeader, Panel, sel
 import type { Addon } from "@/db/schema";
 import { MEDIA_CATEGORY_LABEL, PRICING_TYPE_LABEL, PURPOSE_LABEL } from "@/lib/admin/labels";
 import { propertyDetail } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { getSiteUrl } from "@/lib/env";
 import { getSiteProperty } from "@/lib/properties";
 import { isPublicUploadEnabled } from "@/lib/storage";
@@ -86,6 +87,7 @@ function AddonFields({ addon, propertyId }: { addon?: Addon; propertyId: string 
 }
 
 export default async function EditPropertyPage({ params, searchParams }: PageProps<"/admin/properties/[id]">) {
+  await requireAdmin();
   const { id } = await params;
   const sp = await searchParams;
   const [detail, siteProperty] = await Promise.all([propertyDetail(id), getSiteProperty()]);

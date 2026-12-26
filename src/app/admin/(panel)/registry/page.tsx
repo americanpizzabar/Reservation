@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { btnOutline, Empty, inputCls, labelCls, PageHeader, rowCls, selectCls, tableWrap, td, th } from "@/components/admin/ui";
 import { listAllProperties, registryRows } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { countryOptions } from "@/lib/countries";
 import { addDays, formatDate, isISODate, todayInTokyo } from "@/lib/dates";
 import { isR2Enabled } from "@/lib/env";
@@ -10,6 +11,7 @@ import { isR2Enabled } from "@/lib/env";
 export const metadata: Metadata = { title: "宿泊者名簿" };
 
 export default async function RegistryPage({ searchParams }: PageProps<"/admin/registry">) {
+  await requireAdmin();
   const sp = await searchParams;
   const today = todayInTokyo();
   const from = typeof sp.from === "string" && isISODate(sp.from) ? sp.from : addDays(today, -30);

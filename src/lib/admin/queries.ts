@@ -14,17 +14,20 @@ import {
   type BookingStatus,
   type Property,
 } from "@/db/schema";
+import { requireAdmin } from "@/lib/auth";
 import { addDays, addMonths, eachDay, firstOfMonth, lastOfMonth, todayInTokyo, type ISODate } from "@/lib/dates";
 import { effectiveMinNights, nightStatus, priceForNight, type NightStatus, type PriceSource } from "@/lib/pricing";
 import { getInventoryRows, pricingSettings, toInventoryLike, toNightRateInput } from "@/lib/properties";
 
 export async function listAllProperties(): Promise<Property[]> {
+  await requireAdmin();
   const db = await getDb();
   return db.select().from(properties).orderBy(asc(properties.sortOrder), asc(properties.name));
 }
 
 /* ------------------------------- ダッシュボード ------------------------------ */
 export async function dashboardData() {
+  await requireAdmin();
   const db = await getDb();
   const today = todayInTokyo();
   const monthFrom = firstOfMonth(today);
@@ -113,6 +116,7 @@ export type BookingFilters = {
 export const BOOKINGS_PAGE_SIZE = 50;
 
 export async function listBookings(filters: BookingFilters) {
+  await requireAdmin();
   const db = await getDb();
   const where: SQL[] = [];
   if (filters.status && filters.status !== "all") where.push(eq(bookings.status, filters.status));
@@ -141,6 +145,7 @@ export async function listBookings(filters: BookingFilters) {
 
 /* -------------------------------- 宿泊者名簿 -------------------------------- */
 export async function registryRows(opts: { from: ISODate; to: ISODate; propertyId?: string; includeCancelled?: boolean }) {
+  await requireAdmin();
   const db = await getDb();
   const where: SQL[] = [gte(bookings.checkIn, opts.from), lte(bookings.checkIn, opts.to)];
   where.push(inArray(bookings.status, opts.includeCancelled ? ["confirmed", "cancelled"] : ["confirmed"]));
@@ -164,6 +169,7 @@ export async function registryRows(opts: { from: ISODate; to: ISODate; propertyI
 
 /* ---------------------------------- 会計集計 --------------------------------- */
 export async function monthlySummary(opts: { propertyId?: string; months?: number }) {
+  await requireAdmin();
   const db = await getDb();
   const months = opts.months ?? 12;
   const today = todayInTokyo();
@@ -191,6 +197,7 @@ export async function monthlySummary(opts: { propertyId?: string; months?: numbe
 
 /* ---------------------------------- 同期状況 --------------------------------- */
 export async function syncLogsList(opts: { propertyId?: string; status?: "success" | "warning" | "error"; limit?: number }) {
+  await requireAdmin();
   const db = await getDb();
   const where: SQL[] = [];
   if (opts.propertyId) where.push(eq(syncLogs.propertyId, opts.propertyId));
@@ -204,6 +211,7 @@ export async function syncLogsList(opts: { propertyId?: string; status?: "succes
 }
 
 export async function lastSyncByProperty() {
+  await requireAdmin();
   const db = await getDb();
   const rows = await db
     .select({
@@ -241,11 +249,13 @@ async function channelAttentionWhere() {
 }
 
 export async function channelAttention(): Promise<Booking[]> {
+  await requireAdmin();
   const db = await getDb();
   return db.select().from(bookings).where(await channelAttentionWhere()).orderBy(asc(bookings.checkIn)).limit(100);
 }
 
 export async function channelAttentionCount(): Promise<number> {
+  await requireAdmin();
   const db = await getDb();
   const [row] = await db.select({ n: count() }).from(bookings).where(await channelAttentionWhere());
   return row?.n ?? 0;
@@ -253,6 +263,7 @@ export async function channelAttentionCount(): Promise<number> {
 
 /* --------------------------------- お問い合わせ -------------------------------- */
 export async function listInquiries(status?: "new" | "in_progress" | "closed") {
+  await requireAdmin();
   const db = await getDb();
   return db
     .select({ i: inquiries, propertyName: properties.name })
@@ -265,6 +276,7 @@ export async function listInquiries(status?: "new" | "in_progress" | "closed") {
 
 /* --------------------------------- 物件詳細 --------------------------------- */
 export async function propertyDetail(id: string) {
+  await requireAdmin();
   const db = await getDb();
   const [p] = await db.select().from(properties).where(eq(properties.id, id)).limit(1);
   if (!p) return null;
@@ -300,6 +312,7 @@ export type AdminCalendarDay = {
 };
 
 export async function adminCalendarMonth(property: Property, month: ISODate): Promise<AdminCalendarDay[]> {
+  await requireAdmin();
   const db = await getDb();
   const from = firstOfMonth(month);
   const to = lastOfMonth(month);

@@ -2,6 +2,7 @@ import { Download } from "lucide-react";
 import type { Metadata } from "next";
 import { btnPrimary, inputCls, labelCls, PageHeader, Panel, rowCls, selectCls, tableWrap, td, th } from "@/components/admin/ui";
 import { listAllProperties, monthlySummary } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { firstOfMonth, lastOfMonth, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -9,6 +10,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "会計・CSV" };
 
 export default async function AccountingPage({ searchParams }: PageProps<"/admin/accounting">) {
+  await requireAdmin();
   const sp = await searchParams;
   const propertyId = typeof sp.property === "string" && sp.property ? sp.property : undefined;
   const [props, summary] = await Promise.all([listAllProperties(), monthlySummary({ propertyId })]);

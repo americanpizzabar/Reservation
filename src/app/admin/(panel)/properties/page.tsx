@@ -4,6 +4,7 @@ import Link from "next/link";
 import { btnPrimary, Empty, PageHeader, rowCls, tableWrap, td, th } from "@/components/admin/ui";
 import { PROVIDER_LABEL } from "@/lib/admin/labels";
 import { listAllProperties } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { getMediaForProperties, getSiteProperty, heroMedia } from "@/lib/properties";
@@ -11,6 +12,7 @@ import { getMediaForProperties, getSiteProperty, heroMedia } from "@/lib/propert
 export const metadata: Metadata = { title: "物件" };
 
 export default async function AdminPropertiesPage() {
+  await requireAdmin();
   const [props, siteProperty] = await Promise.all([listAllProperties(), getSiteProperty()]);
   const media = await getMediaForProperties(props.map((p) => p.id));
   return (

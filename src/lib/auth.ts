@@ -4,6 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getDb } from "@/db/client";
 import * as schema from "@/db/schema";
 import type { Database } from "@/db/client";
@@ -137,12 +138,17 @@ export function getAuth(): Promise<Auth> {
   return globalForAuth.__luminaAuth;
 }
 
-export async function getAdminSession() {
+/** ログイン中の管理者（同じリクエストの中では1回だけ調べる） */
+export const getAdminSession = cache(async () => {
   const auth = await getAuth();
   return auth.api.getSession({ headers: await headers() });
-}
+});
 
-/** 管理画面（Server Component / Server Action）用：未ログインならログイン画面へ */
+/**
+ * 管理画面（Server Component / Server Action）用：未ログインならログイン画面へ。
+ * レイアウトは表示のたびに実行されるとは限らないので、ページ・データの取得・操作のそれぞれで必ず呼ぶ
+ * （tests/admin-access.test.ts が付け忘れを検出する）
+ */
 export async function requireAdmin() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");

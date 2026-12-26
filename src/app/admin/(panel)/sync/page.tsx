@@ -6,6 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { btnOutline, btnPrimary, Empty, LogStatusBadge, PageHeader, Panel, rowCls, selectCls, tableWrap, td, th } from "@/components/admin/ui";
 import { PROVIDER_LABEL } from "@/lib/admin/labels";
 import { listAllProperties, syncLogsList } from "@/lib/admin/queries";
+import { requireAdmin } from "@/lib/auth";
 import { getChannelAdapter } from "@/lib/channel-sync";
 import { formatDateTime } from "@/lib/dates";
 import { getSiteUrl } from "@/lib/env";
@@ -34,6 +35,7 @@ function ago(date: Date | null) {
 }
 
 export default async function SyncMonitorPage({ searchParams }: PageProps<"/admin/sync">) {
+  await requireAdmin();
   const sp = await searchParams;
   const status = sp.status === "error" || sp.status === "warning" || sp.status === "success" ? sp.status : undefined;
   const propertyId = typeof sp.property === "string" && sp.property ? sp.property : undefined;

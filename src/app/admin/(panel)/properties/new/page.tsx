@@ -3,10 +3,12 @@ import Link from "next/link";
 import { createPropertyAction } from "@/app/admin/_actions/properties";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { Field, inputCls, PageHeader, Panel } from "@/components/admin/ui";
+import { requireAdmin } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "物件を追加" };
 
-export default function NewPropertyPage() {
+export default async function NewPropertyPage() {
+  await requireAdmin();
   return (
     <>
       <PageHeader
