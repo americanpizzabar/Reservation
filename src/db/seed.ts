@@ -1,7 +1,7 @@
 /**
  * 初期データ投入。
  *  - デモモード: LUMINA FUJI + 疑似Airbnb在庫 + サンプル予約（全インスタンスで同一内容になるよう決定的に生成）
- *  - 本番: `npm run db:seed` で LUMINA FUJI のひな形のみ（非公開）を作成
+ *  - 本番: LUMINA FUJI の物件情報と写真だけを、最初のビルドのときに入れる（scripts/db-prepare.ts）
  * ※ scripts から tsx で実行されるため "server-only" を import しないこと。
  */
 import { randomBytes } from "node:crypto";
@@ -11,7 +11,7 @@ import { MockChannelAdapter } from "@/lib/channel-sync/mock";
 import { addDays, eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { computeBreakdown, type PricingSettings } from "@/lib/pricing";
 import * as schema from "./schema";
-import { SEED_PROPERTIES, type SeedProperty } from "./seed-content";
+import { LIVE_PROPERTY, SEED_PROPERTIES, type SeedProperty } from "./seed-content";
 
 type DB = LibSQLDatabase<typeof schema>;
 
@@ -29,50 +29,47 @@ function settingsOf(p: SeedProperty["property"], syncedCleaningFee: number | nul
   };
 }
 
+/** 物件・写真・オプションを一度にまとめて入れる（途中で止まって一部だけが残ることはない。すでにある行はそのまま） */
 async function insertProperty(db: DB, seed: SeedProperty, opts: { demo: boolean }) {
   const p = seed.property;
-  await db.insert(schema.properties).values({
+  const property = db.insert(schema.properties).values({
     ...p,
-    syncProvider: opts.demo ? p.syncProvider : "airbnb_mirror",
-    externalPropertyId: opts.demo ? p.externalPropertyId : null,
-    isPublished: opts.demo ? p.isPublished : false,
+    ...(opts.demo ? {} : LIVE_PROPERTY),
     icalExportToken: opts.demo ? `demo-ical-${p.slug}` : randomBytes(18).toString("base64url"),
   });
-  if (seed.media.length) {
-    await db.insert(schema.propertyMedia).values(
-      seed.media.map((m, i) => ({
-        id: `media_${p.slug}_${i + 1}`,
-        propertyId: p.id,
-        url: m.url,
-        mediaType: "image" as const,
-        category: m.category,
-        sortOrder: i,
-        isHero: m.isHero ?? false,
-        altJa: m.altJa,
-        altEn: m.altEn,
-      })),
-    );
-  }
-  if (seed.addons.length) {
-    await db.insert(schema.addons).values(
-      seed.addons.map((a, i) => ({
-        id: `addon_${p.slug}_${a.key}`,
-        propertyId: p.id,
-        nameJa: a.nameJa,
-        nameEn: a.nameEn,
-        descriptionJa: a.descriptionJa,
-        descriptionEn: a.descriptionEn,
-        price: a.price,
-        pricingType: a.pricingType,
-        unitLabelJa: a.unitLabelJa ?? null,
-        unitLabelEn: a.unitLabelEn ?? null,
-        maxQuantity: a.maxQuantity ?? 1,
-        purposes: a.purposes,
-        isActive: a.isActive ?? true,
-        sortOrder: i,
-      })),
-    );
-  }
+  const media = db.insert(schema.propertyMedia).values(
+    seed.media.map((m, i) => ({
+      id: `media_${p.slug}_${i + 1}`,
+      propertyId: p.id,
+      url: m.url,
+      mediaType: "image" as const,
+      category: m.category,
+      sortOrder: i,
+      isHero: m.isHero ?? false,
+      altJa: m.altJa,
+      altEn: m.altEn,
+    })),
+  );
+  const addons = db.insert(schema.addons).values(
+    seed.addons.map((a, i) => ({
+      id: `addon_${p.slug}_${a.key}`,
+      propertyId: p.id,
+      nameJa: a.nameJa,
+      nameEn: a.nameEn,
+      descriptionJa: a.descriptionJa,
+      descriptionEn: a.descriptionEn,
+      price: a.price,
+      pricingType: a.pricingType,
+      unitLabelJa: a.unitLabelJa ?? null,
+      unitLabelEn: a.unitLabelEn ?? null,
+      maxQuantity: a.maxQuantity ?? 1,
+      purposes: a.purposes,
+      // 本番では、提供するものだけをオーナーが管理画面で「販売中」にする
+      isActive: opts.demo && (a.isActive ?? true),
+      sortOrder: i,
+    })),
+  );
+  await db.batch([property.onConflictDoNothing(), media.onConflictDoNothing(), addons.onConflictDoNothing()]);
 }
 
 type GeneratedRow = typeof schema.dailyInventoryRates.$inferInsert;
@@ -394,6 +391,7 @@ function eqId(id: string) {
   return eq(schema.properties.id, id);
 }
 
+/** 物件が1件もないときだけ初期データを入れる。入れたら true */
 export async function seedIfEmpty(db: DB, opts: { demo: boolean; now?: Date }): Promise<boolean> {
   const existing = await db.select({ id: schema.properties.id }).from(schema.properties).limit(1);
   if (existing.length > 0) return false;

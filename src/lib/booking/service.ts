@@ -12,10 +12,11 @@ import {
 import { getChannelAdapter } from "@/lib/channel-sync";
 import { releaseExpiredHolds, verifyBeforeCheckout, writeSyncLog } from "@/lib/channel-sync/service";
 import { eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
-import { env, isDemoPaymentAllowed, isStripeEnabled } from "@/lib/env";
+import { env, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
 import { computeBreakdown, validateStay, type AddonSelection, type PriceBreakdown, type StayValidationError } from "@/lib/pricing";
 import { getActiveAddons, getInventoryRows, pricingSettings, toNightRateInput } from "@/lib/properties";
+import { bookingState } from "@/lib/site-stage";
 import { getStripe } from "@/lib/stripe";
 
 export class BookingError extends Error {
@@ -122,8 +123,8 @@ export async function ensureInventoryRows(propertyId: string, nights: ISODate[])
 /** 決済画面遷移時：日程を10分間仮ロックし、PaymentIntent を生成 */
 export async function createCheckout(input: CheckoutInput): Promise<CheckoutResult> {
   const { property } = input;
-  const paymentMode: "stripe" | "demo" | null = isStripeEnabled() ? "stripe" : isDemoPaymentAllowed() ? "demo" : null;
-  if (!paymentMode) throw new BookingError("payments_unavailable", "決済設定が未完了のため予約を受け付けられません", undefined, 503);
+  if (bookingState(property) === "closed") throw new BookingError("booking_closed", "オンライン予約の受付はまだ始まっていません", undefined, 503);
+  const paymentMode: "stripe" | "demo" = isStripeEnabled() ? "stripe" : "demo";
 
   const guestsTotal = input.adults + input.children;
   if (input.guests.length !== guestsTotal) throw new BookingError("guest_info", "宿泊者全員の情報が必要です");

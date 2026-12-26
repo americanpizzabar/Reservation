@@ -4,10 +4,11 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { BookFlow, type AddonView } from "@/components/booking/book-flow";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
-import { env, isDemoMode, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } from "@/lib/env";
+import { env, isR2Enabled, isStripeEnabled } from "@/lib/env";
 import { photoUrl } from "@/content/photos";
 import { BOOKING_WINDOW_DAYS } from "@/lib/pricing";
 import { getActiveAddons, getMedia, getPropertyBySlug, heroMedia, localized } from "@/lib/properties";
+import { bookingState } from "@/lib/site-stage";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,6 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
     unitLabel: (locale === "en" ? a.unitLabelEn : a.unitLabelJa) ?? "",
   }));
 
-  const paymentMode = isStripeEnabled() ? "stripe" : isDemoPaymentAllowed() ? "demo" : "unavailable";
   // 予約内容の写真は、家の中からの眺めを優先する
   const image = media.find((m) => m.url === photoUrl("living-fuji")) ?? hero.day ?? hero.night;
 
@@ -74,9 +74,9 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
       addons={addons}
       initial={{ checkIn, checkOut, adults, children, purpose }}
       initialMonth={initialMonth}
-      payment={{ mode: paymentMode, publishableKey: paymentMode === "stripe" ? (env.stripePublishableKey ?? null) : null }}
+      state={bookingState(property)}
+      stripeKey={isStripeEnabled() ? (env.stripePublishableKey ?? null) : null}
       uploadEnabled={isR2Enabled()}
-      demo={isDemoMode()}
       policyLines={describePolicy(normalizePolicy(property.cancellationPolicy), locale, property.lodgingTaxPerPersonNight)}
       houseRules={[
         t("guide.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }),

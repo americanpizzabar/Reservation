@@ -9,15 +9,25 @@ import { inquiries } from "@/db/schema";
 import { channelAttentionCount } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
 import { isDemoMode, isEmailEnabled, isR2Enabled, isStripeEnabled } from "@/lib/env";
+import { getSiteProperty } from "@/lib/properties";
+import { remainingSteps } from "@/lib/site-stage";
+
+const STEP_LABEL = {
+  property: "物件の公開（「物件」の「サイトに公開する」）",
+  payments: "決済（Stripe の本番用の鍵）",
+  availability: "他の予約サイトの空室の確認（「Beds24連携」）",
+};
 
 export default async function AdminPanelLayout({ children }: LayoutProps<"/admin">) {
   const session = await requireAdmin();
   const db = await getDb();
-  const [[newInquiries], attention] = await Promise.all([
+  const [[newInquiries], attention, siteProperty] = await Promise.all([
     db.select({ n: count() }).from(inquiries).where(eq(inquiries.status, "new")),
     channelAttentionCount(),
+    getSiteProperty(),
   ]);
   const demo = isDemoMode();
+  const remaining = demo ? [] : remainingSteps(siteProperty);
   const services = [
     { label: "Stripe", on: isStripeEnabled() },
     { label: "メール", on: isEmailEnabled() },
@@ -63,6 +73,11 @@ export default async function AdminPanelLayout({ children }: LayoutProps<"/admin
         {demo ? (
           <div className="bg-amber/90 px-4 py-1.5 text-center text-[0.7rem] text-ink-950">
             デモ環境（サンプルデータ・外部送信なし）。Turso を接続すると本番モードになります。
+          </div>
+        ) : null}
+        {remaining.length ? (
+          <div className="bg-amber/90 px-4 py-1.5 text-center text-[0.7rem] leading-5 text-ink-950">
+            予約の受付前です（サイトにも「準備中」と表示しています）。受付を始めるために残っている設定：{remaining.map((step) => STEP_LABEL[step]).join("、")}
           </div>
         ) : null}
         <main className="mx-auto max-w-[1400px] px-5 py-8 md:px-8 lg:py-10">{children}</main>

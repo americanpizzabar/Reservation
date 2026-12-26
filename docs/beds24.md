@@ -192,6 +192,7 @@ Beds24 の取消が終わるまで、その日程はサイトでも閉じてお�
 - デモモード（データベースを設定していない状態）では、Beds24 に接続しません
 
 `BETTER_AUTH_SECRET` を変えると、保存した接続情報を読めなくなり、変更通知のURLも変わります。その場合は、招待コードで接続し直し、新しいURLを Beds24 に登録してください。
+未設定のときは `TURSO_AUTH_TOKEN` から作った鍵を使うので、**あとから設定しても鍵が変わります**。Beds24 につなぐ前に設定してください。
 
 ---
 
@@ -215,8 +216,8 @@ Beds24 の取消が終わるまで、その日程はサイトでも閉じてお�
 
 | 項目 | 設定する場所 |
 | --- | --- |
-| データベース（Turso）：`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN` | Vercel の Settings > Environment Variables |
-| 暗号化の鍵：`BETTER_AUTH_SECRET` | 同上 |
+| データベース（Turso）：`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN` | Vercel の Marketplace の Turso Cloud を接続すると、自動で登録される（README の1） |
+| 暗号化の鍵：`BETTER_AUTH_SECRET` | Vercel の Settings > Environment Variables |
 | 管理者：`ADMIN_EMAIL`、`ADMIN_PASSWORD` | 同上 |
 | 決済（Stripe）とメール（Resend） | 同上（README の3と4） |
 | 毎日の取り込み：`CRON_SECRET` | 同上 |

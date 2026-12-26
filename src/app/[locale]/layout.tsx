@@ -8,15 +8,16 @@ import { MobileBar } from "@/components/reserve/mobile-bar";
 import { ReserveSheet } from "@/components/reserve/reserve-sheet";
 import { StayProvider } from "@/components/reserve/stay-context";
 import { CurrencyProvider } from "@/components/site/currency";
-import { DemoBanner } from "@/components/site/demo-banner";
 import { SiteFooter } from "@/components/site/footer";
 import { FullJapaneseFonts } from "@/components/site/full-japanese-fonts";
 import { SiteHeader } from "@/components/site/header";
+import { StageBanner } from "@/components/site/stage-banner";
 import { routing } from "@/i18n/routing";
 import { fullRefundDays } from "@/lib/cancellation";
 import { todayInTokyo } from "@/lib/dates";
-import { getSiteUrl, isDemoMode } from "@/lib/env";
+import { getSiteUrl } from "@/lib/env";
 import { getSiteProperty, lowestNightlyPrice } from "@/lib/properties";
+import { getSiteStage } from "@/lib/site-stage";
 import "../globals.css";
 
 const OG_LOCALES: Record<string, string> = { en: "en_US", ja: "ja_JP" };
@@ -24,7 +25,7 @@ const OG_LOCALES: Record<string, string> = { en: "en_US", ja: "ja_JP" };
 export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: "meta" });
-  const demo = isDemoMode();
+  const open = (await getSiteStage()) === "open";
   return {
     metadataBase: new URL(getSiteUrl()),
     title: { default: t("title"), template: `%s | ${t("siteName")}` },
@@ -42,8 +43,8 @@ export async function generateMetadata({ params }: LayoutProps<"/[locale]">): Pr
       images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "LUMINA FUJI, Lake Yamanaka" }],
     },
     twitter: { card: "summary_large_image", title: t("title"), description: t("description") },
-    // デモ環境は検索エンジンにインデックスさせない
-    robots: demo ? { index: false, follow: false } : { index: true, follow: true },
+    // 予約の受付を始めるまでは（デモを含む）、検索エンジンに載せない
+    robots: { index: open, follow: open },
     formatDetection: { telephone: false },
   };
 }
@@ -67,7 +68,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
-  const demo = isDemoMode();
+  const stage = await getSiteStage();
   const t = await getTranslations("nav");
   const property = await getSiteProperty();
   const house = property
@@ -94,7 +95,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
 
   return (
     <html lang={locale} className={fontVariables} suppressHydrationWarning>
-      <body style={{ "--banner-h": demo ? "32px" : "0px" } as CSSProperties}>
+      <body style={{ "--banner-h": stage === "open" ? "0px" : "32px" } as CSSProperties}>
         <a
           href="#content"
           className="sr-only z-[90] bg-action px-5 py-3 text-on-action focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -103,7 +104,7 @@ export default async function LocaleLayout({ children, params }: LayoutProps<"/[
         </a>
         <NextIntlClientProvider>
           <CurrencyProvider>
-            {demo ? <DemoBanner /> : null}
+            {stage === "open" ? null : <StageBanner stage={stage} />}
             {house ? (
               <StayProvider house={house}>
                 {page}

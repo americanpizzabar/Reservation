@@ -1,7 +1,7 @@
 /**
  * LUMINA FUJI の初期データ。管理画面から自由に編集・差し替えできます。
  * 内容は Airbnb の掲載情報と物件写真（src/content/photos.ts）に基づきます。
- * 運営者名・インボイス番号・料金・清掃費・キャンセル規定・オプションは仮の値です。
+ * 運営者名・インボイス番号・料金・清掃費・キャンセル規定・オプションは仮の値です（本番での違いは LIVE_PROPERTY）。
  * 宿泊税は、山中湖村で導入を確認できていないため 0 にしています（課税される場合は管理画面で1人1泊の金額を入力）。
  */
 import { GALLERY_ORDER, PHOTOS, photoUrl, type PhotoKey } from "@/content/photos";
@@ -36,6 +36,19 @@ export type SeedProperty = {
   media: SeedMedia[];
   addons: SeedAddon[];
 };
+
+/**
+ * 本番のデータベースに入れるときに差し替える値。
+ * 架空の会社名と登録番号は載せず、他の予約サイトとの連携は「未設定」から始める（決まるまで実際の予約は受けない）。
+ */
+export const LIVE_PROPERTY = {
+  entityName: "LUMINA FUJI 運営者（名称は準備中）",
+  entityNameEn: "The operator of LUMINA FUJI (name to be added)",
+  invoiceRegistrationNumber: null,
+  issueQualifiedInvoice: false,
+  syncProvider: "airbnb_mirror",
+  externalPropertyId: null,
+} satisfies Partial<NewProperty>;
 
 const FUJI_HOUSE_RULES_JA = `宿泊ゲストの定員は7名です（乳幼児を除く）。申告人数を超えるご宿泊が判明した場合は、違約金として宿泊料金の2倍を申し受けます
 建物内は全面禁煙です（ベイプ・電子タバコを含む）

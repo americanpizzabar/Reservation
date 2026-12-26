@@ -31,7 +31,7 @@ export default async function AdminLoginPage() {
           ) : null}
           {!creds ? (
             <p className="mt-6 border-t border-line pt-5 text-xs leading-6 text-danger">
-              管理者アカウントが未設定です。環境変数 ADMIN_EMAIL / ADMIN_PASSWORD を設定して再デプロイしてください。
+              管理者がまだ登録されていません。Vercel の Settings → Environment Variables に ADMIN_EMAIL（メール）と ADMIN_PASSWORD（パスワード）を追加し、もう一度デプロイしてください。
             </p>
           ) : null}
         </div>

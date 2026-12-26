@@ -10,8 +10,9 @@ function read(name: string): string | undefined {
 }
 
 export const env = {
+  /** Vercel のプレビューでは、試し操作で本番のデータを変えないよう、接続情報があっても使わない（デモとして動く） */
   get tursoUrl() {
-    return read("TURSO_DATABASE_URL");
+    return process.env.VERCEL_ENV === "preview" ? undefined : read("TURSO_DATABASE_URL");
   },
   get tursoToken() {
     return read("TURSO_AUTH_TOKEN");
@@ -102,7 +103,7 @@ export const env = {
   },
 };
 
-/** Turso 未設定時はデモモード（/tmp の SQLite にサンプルデータを自動投入） */
+/** Turso 未設定時とプレビューはデモモード（/tmp の SQLite にサンプルデータを自動投入） */
 export function isDemoMode(): boolean {
   return !env.tursoUrl;
 }

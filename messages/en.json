@@ -42,6 +42,10 @@
     "banner": "Demo site: rates and bookings are samples. Nothing is charged.",
     "bannerShort": "Demo site with sample rates. No charges."
   },
+  "preparing": {
+    "banner": "Direct booking opens soon. The rates and open dates shown here are provisional.",
+    "bannerShort": "Booking opens soon. Rates are provisional."
+  },
   "notReady": {
     "title": "Reservations open soon",
     "body": "We are getting the house ready. Please check back shortly."
@@ -383,11 +387,13 @@
     "sameAddress": "Same address as lead guest",
     "completeLeadNoEmail": "Thank you for booking. Please keep your reservation number and the link to your reservation page.",
     "chooseOtherDates": "Choose other dates",
-    "demoDataNote": "This is a demo. Entries are visible in the public sample admin console, so please do not enter real personal information.",
+    "demoDataNote": "This is a trial, not a real reservation, and nothing is charged. Others may be able to see what you enter, so please don't use real personal information.",
     "datesTitle": "Dates",
     "guestsTitle": "Guests",
     "progress": "Booking steps",
     "agreeFirst": "Please agree to the terms before you continue.",
+    "closedNotice": "Direct booking isn't open right now. You can choose dates to see a provisional total, and write to us about a stay.",
+    "closedContact": "Contact us",
     "chooseDatesHint": "Choose your check-in and check-out dates on the calendar.",
     "notCompletedLead": "We couldn't register your reservation in our booking system. Please try again, or contact us if it keeps happening.",
     "refundedInFull": "Your payment will be refunded in full.",
@@ -406,7 +412,6 @@
     "unavailable": "Your dates are no longer available. Please choose other dates",
     "validation": "Please check your entries",
     "rate_limited": "Too many requests. Please try again shortly",
-    "payments_unavailable": "Online payments are currently unavailable",
     "verification_failed": "We couldn't verify availability. Please try again later",
     "guest_info": "Please check the guest details",
     "passport_required": "Please enter the passport number",
@@ -418,6 +423,7 @@
     "internal": "Something went wrong. Please try again later",
     "checkout_failed": "We could not prepare the payment. Please try again shortly",
     "invalid_json": "The request was malformed",
+    "booking_closed": "Direct booking isn't open right now. Please contact us about your stay",
     "max_nights": "Stays from this date can be up to {maxNights, plural, one {# night} other {# nights}}",
     "no_check_in": "Check-in isn't available on this date. Please choose another day",
     "no_check_out": "Check-out isn't available on this date. Please choose another day",

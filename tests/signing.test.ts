@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { issueToken, openSecret, readToken, sealSecret, sign, verifySignature } from "@/lib/signing";
+import { issueToken, openSecret, readToken, sealSecret, sign, signingSecret, verifySignature } from "@/lib/signing";
 
 describe("signing", () => {
   it("verifies its own signatures and rejects tampering", () => {
@@ -31,5 +31,29 @@ describe("signing", () => {
     expect(openSecret(parts.join("."), "beds24")).toBeNull();
     expect(openSecret(null, "beds24")).toBeNull();
     expect(openSecret("v1.a.b", "beds24")).toBeNull();
+  });
+  it("falls back to a key that every server shares when BETTER_AUTH_SECRET is missing", () => {
+    const store = globalThis as { __luminaSigningKey?: string };
+    // 別のサーバー（プロセス）で動いた場合と同じ状態にして鍵を作る
+    const onNewServer = () => {
+      delete store.__luminaSigningKey;
+      return signingSecret();
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("TURSO_DATABASE_URL", "libsql://example.turso.io");
+    vi.stubEnv("TURSO_AUTH_TOKEN", "token-a");
+    const key = onNewServer();
+    expect(key).toHaveLength(64);
+    expect(key).not.toContain("token-a");
+    expect(onNewServer()).toBe(key);
+    vi.stubEnv("TURSO_AUTH_TOKEN", "token-b");
+    expect(onNewServer()).not.toBe(key);
+    vi.stubEnv("BETTER_AUTH_SECRET", "chosen-by-the-owner");
+    expect(signingSecret()).toBe("chosen-by-the-owner");
+    vi.unstubAllEnvs();
+    warn.mockRestore();
+    delete store.__luminaSigningKey;
   });
 });

@@ -1,11 +1,7 @@
 import type { Client } from "@libsql/client";
 import { bundledMigrations } from "./migrations.generated";
 
-/**
- * drizzle-orm の libsql migrator と互換の実行時マイグレーション。
- * （__drizzle_migrations の hash / created_at を同形式で記録するため drizzle-kit migrate と併用可能）
- */
-export async function runMigrations(client: Client): Promise<number> {
+async function pendingMigrations(client: Client) {
   await client.execute(
     `CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`,
   );
@@ -13,7 +9,15 @@ export async function runMigrations(client: Client): Promise<number> {
     `SELECT id, hash, created_at FROM "__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`,
   );
   const lastMillis = last.rows.length > 0 ? Number(last.rows[0].created_at) : -1;
-  const pending = bundledMigrations.filter((m) => m.folderMillis > lastMillis);
+  return bundledMigrations.filter((m) => m.folderMillis > lastMillis);
+}
+
+/**
+ * drizzle-orm の libsql migrator と互換のマイグレーション（ビルド時と、起動後の最初のDBアクセス時に実行）。
+ * （__drizzle_migrations の hash / created_at を同形式で記録するため drizzle-kit migrate と併用可能）
+ */
+export async function runMigrations(client: Client): Promise<number> {
+  const pending = await pendingMigrations(client);
   if (pending.length === 0) return 0;
 
   const statements = pending.flatMap((m) => [
@@ -23,6 +27,12 @@ export async function runMigrations(client: Client): Promise<number> {
       args: [m.hash, m.folderMillis],
     },
   ]);
-  await client.migrate(statements);
+  try {
+    await client.migrate(statements);
+  } catch (error) {
+    // 同時に動いた別の処理が先に適用していれば、それでよい
+    if ((await pendingMigrations(client)).length > 0) throw error;
+    return 0;
+  }
   return pending.length;
 }

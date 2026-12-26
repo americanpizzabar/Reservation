@@ -6,6 +6,7 @@ import { NotReady } from "@/components/site/not-ready";
 import { PageTitle } from "@/components/site/page-title";
 import { getSiteProperty, localized } from "@/lib/properties";
 import { localeAlternates } from "@/lib/seo";
+import { bookingState } from "@/lib/site-stage";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/contact">): Promise<Metadata> {
   const { locale } = await params;
@@ -34,13 +35,15 @@ export default async function ContactPage({ params }: PageProps<"/[locale]/conta
             <InquiryForm slug={property.slug} />
           </div>
           <aside className="space-y-10 lg:col-span-4 lg:col-start-9">
-            <div className="border-t border-rule-strong pt-5">
-              <h2 className="h-sub">{t("bookTitle")}</h2>
-              <p className="body mt-2">{t("bookBody")}</p>
-              <ReserveButton variant="outline" className="mt-5">
-                {t("bookCta")}
-              </ReserveButton>
-            </div>
+            {bookingState(property) === "closed" ? null : (
+              <div className="border-t border-rule-strong pt-5">
+                <h2 className="h-sub">{t("bookTitle")}</h2>
+                <p className="body mt-2">{t("bookBody")}</p>
+                <ReserveButton variant="outline" className="mt-5">
+                  {t("bookCta")}
+                </ReserveButton>
+              </div>
+            )}
             {uses.map((u) => (
               <div key={u.key} className="border-t border-rule-strong pt-5">
                 <h2 className="h-sub">{t(u.key)}</h2>

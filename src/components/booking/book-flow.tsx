@@ -59,9 +59,10 @@ type Props = {
   initial: { checkIn: string | null; checkOut: string | null; adults: number; children: number; purpose: Purpose };
   /** 日程が未選択のときに、カレンダーで最初に表示する月 */
   initialMonth: string | null;
-  payment: { mode: "stripe" | "demo" | "unavailable"; publishableKey: string | null };
+  /** trial：請求のない試し予約 / closed：まだ受け付けていない（日程と料金の目安だけを見られる） */
+  state: "open" | "trial" | "closed";
+  stripeKey: string | null;
   uploadEnabled: boolean;
-  demo: boolean;
   policyLines: string[];
   houseRules: string[];
 };
@@ -100,6 +101,7 @@ export function BookFlow(props: Props) {
   const quote = useQuote({ slug: props.slug, ...stay, addons: selectedAddons });
   const q = quote.data;
   const ready = Boolean(stay.checkIn && stay.checkOut);
+  const closed = props.state === "closed";
   const quoteError = ready && q?.error ? errorMessageArgs(q.error) : null;
 
   // 宿泊者数に合わせて名簿フォームの数を調整
@@ -299,6 +301,14 @@ export function BookFlow(props: Props) {
     <main className="tone-dark">
       <div className="wrap pb-28 pt-[calc(var(--banner-h,0px)+6.5rem)] lg:pt-[calc(var(--banner-h,0px)+9rem)]">
         <h1 className="h-section">{t("booking.title")}</h1>
+        {closed ? (
+          <div className="mt-8 flex flex-col items-start gap-5 border border-accent p-5 md:flex-row md:items-center md:justify-between md:gap-10 md:p-7">
+            <p className="max-w-[44em] text-base leading-7 text-fg">{t("booking.closedNotice")}</p>
+            <Link href="/contact" className="text-link shrink-0">
+              {t("booking.closedContact")}
+            </Link>
+          </div>
+        ) : null}
 
         <ol className="mt-9 grid grid-cols-3 gap-2 lg:mt-12" aria-label={t("booking.progress")}>
           {steps.map((label, i) => {
@@ -393,42 +403,44 @@ export function BookFlow(props: Props) {
                     </div>
                   </fieldset>
                 </div>
-                <section aria-labelledby="book-addons">
-                  <h2 id="book-addons" className="h-sub">
-                    {t("booking.addons")}
-                  </h2>
-                  {availableAddons.length === 0 ? (
-                    <p className="body mt-4">{t("booking.addonsNone")}</p>
-                  ) : (
-                    <ul className="mt-5 divide-y divide-rule border-y border-rule">
-                      {availableAddons.map((a) => (
-                        <li key={a.id} className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
-                          <div className="min-w-0">
-                            <p className="text-base text-fg">{a.name}</p>
-                            {a.description ? <p className="mt-1 text-[0.95rem] leading-6 text-soft">{a.description}</p> : null}
-                            <p className="mt-2 text-[0.95rem] text-soft">
-                              <span className="price text-fg">{formatJPY(a.price, locale)}</span> {unitOf(a)}
-                            </p>
-                          </div>
-                          <div className="shrink-0 sm:w-56">
-                            <Stepper
-                              label={t("booking.quantity")}
-                              value={addonQty[a.id] ?? 0}
-                              min={0}
-                              max={a.maxQuantity}
-                              onChange={(v) => setAddonQty((prev) => ({ ...prev, [a.id]: v }))}
-                            />
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
+                {props.addons.length ? (
+                  <section aria-labelledby="book-addons">
+                    <h2 id="book-addons" className="h-sub">
+                      {t("booking.addons")}
+                    </h2>
+                    {availableAddons.length === 0 ? (
+                      <p className="body mt-4">{t("booking.addonsNone")}</p>
+                    ) : (
+                      <ul className="mt-5 divide-y divide-rule border-y border-rule">
+                        {availableAddons.map((a) => (
+                          <li key={a.id} className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+                            <div className="min-w-0">
+                              <p className="text-base text-fg">{a.name}</p>
+                              {a.description ? <p className="mt-1 text-[0.95rem] leading-6 text-soft">{a.description}</p> : null}
+                              <p className="mt-2 text-[0.95rem] text-soft">
+                                <span className="price text-fg">{formatJPY(a.price, locale)}</span> {unitOf(a)}
+                              </p>
+                            </div>
+                            <div className="shrink-0 sm:w-56">
+                              <Stepper
+                                label={t("booking.quantity")}
+                                value={addonQty[a.id] ?? 0}
+                                min={0}
+                                max={a.maxQuantity}
+                                onChange={(v) => setAddonQty((prev) => ({ ...prev, [a.id]: v }))}
+                              />
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                ) : null}
                 {mobileTotal}
                 <Button
                   size="lg"
                   className="w-full md:w-auto"
-                  disabled={!ready || !q?.ok || quote.loading}
+                  disabled={closed || !ready || !q?.ok || quote.loading}
                   onClick={() => {
                     setFormError(null);
                     setStep(2);
@@ -442,7 +454,7 @@ export function BookFlow(props: Props) {
             {step === 2 ? (
               <div ref={detailsRef} className="space-y-12">
                 <div className="space-y-4">
-                  {props.demo ? (
+                  {props.state === "trial" ? (
                     <p className="border border-accent px-5 py-4 text-[0.95rem] leading-7 text-accent">{t("booking.demoDataNote")}</p>
                   ) : null}
                   <p className="body max-w-[44em]">{t("booking.registryNote")}</p>
@@ -501,11 +513,10 @@ export function BookFlow(props: Props) {
                   <Button variant="ghost" onClick={() => setStep(1)}>
                     {t("common.back")}
                   </Button>
-                  <Button size="lg" onClick={submitCheckout} disabled={submitting || props.payment.mode === "unavailable"}>
+                  <Button size="lg" onClick={submitCheckout} disabled={submitting}>
                     {submitting ? t("common.loading") : t("booking.toPayment")}
                   </Button>
                 </div>
-                {props.payment.mode === "unavailable" ? <p className="text-base text-alert">{t("errors.payments_unavailable")}</p> : null}
               </div>
             ) : null}
 
@@ -524,9 +535,9 @@ export function BookFlow(props: Props) {
                   <>
                     <HoldTimer expiresAt={checkout.holdExpiresAt} label={t("booking.holdTimer")} onExpire={onExpire} />
                     <div className="border border-rule bg-surface p-5 md:p-9">
-                      {checkout.paymentMode === "stripe" && checkout.clientSecret && props.payment.publishableKey ? (
+                      {checkout.paymentMode === "stripe" && checkout.clientSecret && props.stripeKey ? (
                         <StripePayment
-                          publishableKey={props.payment.publishableKey}
+                          publishableKey={props.stripeKey}
                           clientSecret={checkout.clientSecret}
                           locale={locale}
                           amountLabel={formatJPY(checkout.breakdown.grandTotal, locale)}

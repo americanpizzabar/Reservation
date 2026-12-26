@@ -5,22 +5,28 @@ import { safeEqual } from "./ids";
 
 const globalForKey = globalThis as unknown as { __luminaSigningKey?: string };
 
+/** BETTER_AUTH_SECRET が未設定のときの鍵。どのサーバーで動いても同じ値になるように作る */
+function fallbackSecret(): string {
+  if (isDemoMode()) {
+    return createHash("sha256")
+      .update(`lumina-demo-sandbox:${process.env.VERCEL_PROJECT_ID ?? "local"}:${process.env.VERCEL_GIT_REPO_ID ?? ""}`)
+      .digest("hex");
+  }
+  if (env.tursoToken) {
+    console.warn("[security] BETTER_AUTH_SECRET is not set; deriving the signing key from TURSO_AUTH_TOKEN");
+    return Buffer.from(hkdfSync("sha256", env.tursoToken, "lumina-signing-key", "v1", 32)).toString("hex");
+  }
+  console.warn("[security] BETTER_AUTH_SECRET is not set; using an ephemeral key");
+  return randomBytes(32).toString("hex");
+}
+
 /**
  * 署名鍵：BETTER_AUTH_SECRET を使用。
- * 未設定時 — デモ（サンドボックス）ではインスタンス間で共通の派生鍵、本番DB接続時はプロセス毎のランダム鍵
- * （本番では必ず BETTER_AUTH_SECRET を設定してください）
+ * 未設定なら、本番ではデータベースの接続トークンから派生させる。トークンを作り直すと鍵も変わり、
+ * ログインと Beds24 の接続をやり直すことになるため、BETTER_AUTH_SECRET の設定を勧める。
  */
 export function signingSecret(): string {
-  if (env.betterAuthSecret) return env.betterAuthSecret;
-  if (!globalForKey.__luminaSigningKey) {
-    globalForKey.__luminaSigningKey = isDemoMode()
-      ? createHash("sha256")
-          .update(`lumina-demo-sandbox:${process.env.VERCEL_PROJECT_ID ?? "local"}:${process.env.VERCEL_GIT_REPO_ID ?? ""}`)
-          .digest("hex")
-      : randomBytes(32).toString("hex");
-    if (!isDemoMode()) console.warn("[security] BETTER_AUTH_SECRET is not set; using an ephemeral key");
-  }
-  return globalForKey.__luminaSigningKey;
+  return env.betterAuthSecret ?? (globalForKey.__luminaSigningKey ??= fallbackSecret());
 }
 
 export function sign(payload: string): string {

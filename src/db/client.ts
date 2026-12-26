@@ -26,9 +26,16 @@ function demoDatabaseUrl(): string {
   return `file:${path.join(dir, "demo.db")}`;
 }
 
+/**
+ * データベースへの通信。Next.js はビルド中の fetch の結果を .next/cache に保存し、次のビルドでも使う。
+ * 問い合わせの結果まで保存されると、デプロイのたびに公開ページが前回の内容へ戻ってしまうため、対象から外す。
+ * next.internal は公開されていない指定なので、効かなくなった場合に備えて no-store も付ける（遅くなるだけで、古い内容は使わない）。
+ */
+const uncachedFetch = (request: Request) => fetch(request, { cache: "no-store", next: { internal: true } } as RequestInit);
+
 function createHolder(): DbHolder {
   const url = env.tursoUrl ?? demoDatabaseUrl();
-  const client = createClient({ url, authToken: env.tursoToken });
+  const client = createClient({ url, authToken: env.tursoToken, fetch: uncachedFetch });
   const db = drizzle(client, { schema });
   return { client, db };
 }

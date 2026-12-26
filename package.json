@@ -8,13 +8,12 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/db-migrate.mjs && next build",
+    "build": "tsx scripts/db-prepare.ts && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate && node scripts/bundle-migrations.mjs",
-    "db:migrate": "node scripts/db-migrate.mjs --required",
-    "db:seed": "tsx scripts/db-seed.ts",
+    "db:prepare": "tsx scripts/db-prepare.ts --required",
     "db:studio": "drizzle-kit studio",
     "fonts:build": "node scripts/build-fonts.mjs"
   },

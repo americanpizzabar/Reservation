@@ -75,7 +75,8 @@ npm run dev          # http://localhost:3000
 ```bash
 npm test             # 単体テスト（料金計算・iCal・Beds24・返金・CSV/会計・入力検証・署名）
 npm run typecheck    # 型チェック
-npm run build        # 本番ビルド（TURSO_DATABASE_URL があればマイグレーションも適用）
+npm run build        # 本番ビルド（TURSO_DATABASE_URL があれば、先にデータベースの準備も行う）
+npm run db:prepare   # データベースの準備だけを行う（表の作成・変更と、空のときの初期データ）
 npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に新しい漢字を使ったとき）
 ```
 
@@ -95,15 +96,30 @@ npm run fonts:build  # 軽量フォントの作り直し（サイトの文章に
 
 `.env.example` に全項目と説明があります。Vercel の **Project Settings → Environment Variables** に設定し、再デプロイしてください。
 
+サイトは、設定の進み具合に合わせて自動で切り替わります（判定は `src/lib/site-stage.ts`）。
+
+| 状態 | なる条件 | 動き |
+| --- | --- | --- |
+| **デモ** | データベースが未設定。プレビューのデプロイは常にこの状態 | サンプルの料金と予約で動き、データは一時的。検索エンジンには載せない |
+| **受付準備中** | データベースを接続した | 画面の上に「予約受付は準備中」と表示し、検索エンジンには載せない。お問い合わせは保存する。実際の予約は受けない |
+| **受付中** | さらに、Stripe の本番用の鍵と、他の予約サイトの空室を確かめる方法（Beds24 連携、Airbnb の iCal など）がそろった | 予約を受け付け、検索エンジンにも載せる |
+
+残っている設定は、管理画面の上に表示されます。Stripe のテスト用の鍵を入れているあいだは、請求のない試し予約ができます。
+
 ### 1. データベース（Turso）
-1. Turso でDBを作成（リージョンは東京 `aws-ap-northeast-1` 推奨）
-2. `TURSO_DATABASE_URL`（`libsql://...`）と `TURSO_AUTH_TOKEN` を設定
-3. マイグレーションはビルド時に自動適用されます（手動：`npm run db:migrate`）
-4. 初回だけ `SEED_ON_EMPTY=true` にすると、空のDBに物件のひな形を投入します（投入後は削除）
+1. Vercel の Marketplace の [Turso Cloud](https://vercel.com/marketplace/tursocloud) でデータベースを作る（リージョンは東京 `aws-ap-northeast-1` を推奨）
+2. このプロジェクトに接続する。環境は **Production だけ**、接頭辞（Prefix）は**空欄**にする。`TURSO_DATABASE_URL` と `TURSO_AUTH_TOKEN` が自動で登録される
+3. 再デプロイする。ビルドのはじめに `scripts/db-prepare.ts` が、表の作成・変更と、LUMINA FUJI の物件情報と写真の登録（データベースが空のときだけ）を行う。結果はビルドの記録に `[db]` で始まる行で出る
+
+- 準備に失敗したときはビルドを止めるので、公開中のサイトは前のまま動き続けます
+- 初期データは、運営者名が仮の名称、インボイスの登録番号はなし、オプションはすべて販売停止で始まります。料金・清掃費・キャンセル規定も仮の値なので、管理画面の「物件」で確かめてください
+- プレビューのデプロイは、接続情報があっても本番のデータベースを使いません（試し操作で本番のデータが変わるのを防ぐため）
+- Turso の無料プランは、10日間アクセスがないとデータベースが休止します（[公式資料](https://docs.turso.tech/cli/group/unarchive)）。毎日の Cron がデータベースを読み取るので、通常は休止しません
 
 ### 2. 管理者ログイン
-- `BETTER_AUTH_SECRET`：32文字以上のランダム文字列（`openssl rand -base64 32`）
 - `ADMIN_EMAIL` / `ADMIN_PASSWORD`：起動時に管理者を作成し、パスワードは常にこの値へ同期されます
+- `BETTER_AUTH_SECRET`：32文字以上のランダム文字列（`openssl rand -base64 32`）。ログイン、予約確認ページのURL、Beds24 の接続情報の保護に使います。
+  未設定なら `TURSO_AUTH_TOKEN` から作った鍵で動きますが、トークンを作り直すと鍵も変わるため、Beds24 をつなぐ前に設定してください
 - 独自ドメインを使う場合は `NEXT_PUBLIC_SITE_URL=https://example.com` を設定（Vercel のURLは自動で許可されます）
 
 ### 3. 決済（Stripe）
@@ -156,8 +172,9 @@ Beds24 とつないだときは、次の iCal は使いません（Airbnb に登
 > ⚠️ Airbnb の公式APIは認定パートナー限定です。`airbnb_mirror` は公開Webの内部APIを利用するため、仕様変更で動かなくなる可能性や規約上のリスクがあります。運用前にご判断のうえ、安定運用には Beds24（Phase 2）での連携を推奨します。
 
 ### 7. 定期同期（Cron）
-- `CRON_SECRET` を設定すると `vercel.json` の Cron（毎日 06:00 JST）が `/api/cron/sync-channels` を実行します
+- `vercel.json` の Cron（毎日 06:00 JST）が `/api/cron/sync-channels` を実行します
   （期限切れの仮押さえ解放・名簿の保管期限処理・価格/iCal 同期）
+- `CRON_SECRET`（16文字以上のランダム文字列）を設定してください。未設定だと呼び出し元を確かめられないため、古くなった空室と料金の更新だけになります
 - Vercel Hobby プランの Cron は1日1回までです。仕様どおり **iCal 15分ごと・価格 1日4回** で回す場合は、Pro プランにするか外部スケジューラ（cron-job.org、GitHub Actions など）から呼び出してください：
 
 ```bash
@@ -240,4 +257,4 @@ public/
 - **トップのいちばん大きな写真**は、管理画面の「物件 → 写真・動画」で差し替えられます（R2 設定時はアップロード、未設定時は `/photos/...` や `https://...` のURLを指定）。初期設定のダイヤモンド富士に限り、玄関サインの線画が重なります
 - **部屋・ギャラリーの写真と説明**は `src/content/photos.ts`・`src/content/house.ts`、**周辺の案内**は `src/content/area.ts`、**よくある質問**は `src/content/faq.ts` にまとめています
 - **Airbnb の評価**（`src/content/site.ts` の `AIRBNB_RATING`）は 2026年12月7日 に確認した値です。変わったら更新し、表示しない場合は `null` にします
-- 本番で Turso を使う場合、初期データは最初の起動時にのみ投入されます。以後の料金・定員・規約などは管理画面から更新してください
+- 本番の初期データは、データベースが空のとき（最初のビルド）にだけ入ります。以後の料金・定員・規約などは管理画面から更新してください
