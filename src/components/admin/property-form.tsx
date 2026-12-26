@@ -44,7 +44,7 @@ export function PropertyForm({ property }: { property: Property }) {
 
       <Section title="基本情報">
         <Text name="name" label="物件名" />
-        <Text name="slug" label="URLスラッグ" hint={`/villas/${property.slug}`} />
+        <Text name="slug" label="URLスラッグ" hint={`予約画面のURL：/book/${property.slug}`} />
         <Text name="taglineJa" label="キャッチコピー（日本語）" />
         <Text name="taglineEn" label="キャッチコピー（英語）" />
         <Area name="descriptionJa" label="紹介文（日本語）" rows={6} />
@@ -58,10 +58,10 @@ export function PropertyForm({ property }: { property: Property }) {
       </Section>
 
       <Section title="施設・設備">
-        <Text name="address" label="住所（日本語）" hint="予約確定後のゲストページ・領収書に表示" />
+        <Text name="address" label="住所（日本語）" hint="番地まで入力。公開ページには出さず、予約が確定したお客様のページにだけ表示します" />
         <Text name="addressEn" label="住所（英語）" />
-        <Text name="latitude" label="緯度" type="number" step="any" />
-        <Text name="longitude" label="経度" type="number" step="any" />
+        <Text name="latitude" label="地図の緯度" type="number" step="any" hint="公開ページの地図の中心。正確な場所を公開しないよう、おおよその値を入力" />
+        <Text name="longitude" label="地図の経度" type="number" step="any" />
         <div className="grid grid-cols-4 gap-3 md:col-span-2">
           <Text name="maxGuests" label="定員" type="number" />
           <Text name="bedrooms" label="寝室" type="number" />
@@ -119,7 +119,7 @@ export function PropertyForm({ property }: { property: Property }) {
         <Area name="checkinGuideEn" label="チェックイン案内（英語）" />
         <Area name="accessJa" label="アクセス（日本語）" />
         <Area name="accessEn" label="アクセス（英語）" />
-        <Area name="studioInfoJa" label="撮影利用の案内（日本語）" hint="空欄の場合はタブを非表示" />
+        <Area name="studioInfoJa" label="撮影利用の案内（日本語）" hint="トップページの「撮影にも、灯りの見学にも。」に表示。空欄の場合は非表示" />
         <Area name="studioInfoEn" label="撮影利用の案内（英語）" />
         <Area name="showroomInfoJa" label="ショールーム体験の案内（日本語）" />
         <Area name="showroomInfoEn" label="ショールーム体験の案内（英語）" />
@@ -128,6 +128,11 @@ export function PropertyForm({ property }: { property: Property }) {
 
       <Section title="事業者・許認可・インボイス">
         <Text name="entityName" label="運営事業者名" />
+        <Text name="entityNameEn" label="運営事業者名（英語）" hint="英語のページに表示。空欄の場合は日本語名を表示" />
+        <Text name="entityAddress" label="事業者の所在地" hint="特定商取引法に基づく表記・領収書に表示。空欄の場合は「請求があれば開示」と表示" />
+        <Text name="entityAddressEn" label="事業者の所在地（英語）" />
+        <Text name="entityPhone" label="事業者の電話番号" hint="空欄の場合は「請求があれば開示」と表示" />
+        <Text name="entityRepresentative" label="運営責任者" hint="特定商取引法に基づく表記に表示（入力した場合のみ）" />
         <label>
           <span className={labelCls}>事業者区分</span>
           <select name="entityType" defaultValue={property.entityType} className={selectCls}>
@@ -145,7 +150,7 @@ export function PropertyForm({ property }: { property: Property }) {
             ))}
           </select>
         </label>
-        <Text name="licenseNumber" label="届出番号・許可番号" hint="サイトのフッター・物件ページに表示" />
+        <Text name="licenseNumber" label="届出番号・許可番号" hint="サイトの下部・ご利用案内・予約確認ページに表示" />
         <Text name="invoiceRegistrationNumber" label="適格請求書発行事業者登録番号" hint="T＋13桁（未登録の場合は空欄）" />
         <label className="flex items-center gap-2 self-end pb-3 text-sm text-mist">
           <input type="checkbox" name="issueQualifiedInvoice" defaultChecked={property.issueQualifiedInvoice} className="accent-amber" />

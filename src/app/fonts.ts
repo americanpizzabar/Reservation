@@ -1,24 +1,26 @@
 import { Cinzel, Cormorant_Garamond, Inter, Noto_Sans_JP, Noto_Serif_JP } from "next/font/google";
 
-export const cinzel = Cinzel({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-cinzel", display: "swap" });
+/** ロゴ文字 */
+export const cinzel = Cinzel({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-cinzel", display: "swap" });
+/** 見出し */
 export const cormorant = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600"],
-  style: ["normal", "italic"],
+  weight: ["400", "500"],
   variable: "--font-cormorant",
   display: "swap",
 });
+/** 本文・操作部品 */
 export const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 export const notoSansJP = Noto_Sans_JP({
   subsets: ["latin"],
-  weight: ["300", "400", "500"],
+  weight: ["400", "500"],
   variable: "--font-noto-sans-jp",
   display: "swap",
   preload: false,
 });
 export const notoSerifJP = Noto_Serif_JP({
   subsets: ["latin"],
-  weight: ["300", "400", "500"],
+  weight: ["400", "500"],
   variable: "--font-noto-serif-jp",
   display: "swap",
   preload: false,

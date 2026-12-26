@@ -1,4 +1,4 @@
-import { CalendarPlus, Download, KeyRound, LockKeyhole, Mail, MapPin } from "lucide-react";
+import { CalendarPlus, Download, KeyRound, LockKeyhole, MapPin } from "lucide-react";
 import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LICENSE_LABEL_KEYS } from "@/components/site/license";
@@ -8,16 +8,16 @@ import type { Booking, Property } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
 import { getBookingForGuest, isPinVisible } from "@/lib/booking/service";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
-import { formatDate, formatDateTime, todayInTokyo } from "@/lib/dates";
+import { formatDate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
-import { getPropertyById, localized } from "@/lib/properties";
+import { getPropertyById, localized, operatorName } from "@/lib/properties";
 
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 const STATUS_TONE = { confirmed: "success", pending_payment: "amber", cancelled: "danger", expired: "muted" } as const;
 
 /** 宿泊日程の .ics（チェックイン〜チェックアウト時刻、JST→UTC） */
-function icsDataUri(booking: Booking, property: Property, title: string): string {
+function icsDataUri(booking: Booking, property: Property, title: string, address: string): string {
   const utc = (date: string, time: string) => {
     const [h, m] = time.split(":").map(Number);
     const d = new Date(`${date}T00:00:00Z`);
@@ -28,14 +28,14 @@ function icsDataUri(booking: Booking, property: Property, title: string): string
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//LUMINA//Stay//EN",
+    "PRODID:-//LUMINA FUJI//Stay//EN",
     "BEGIN:VEVENT",
     `UID:${booking.bookingCode}@lumina-stay`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`,
     `DTSTART:${utc(booking.checkIn, property.checkInTime)}`,
     `DTEND:${utc(booking.checkOut, property.checkOutTime)}`,
     `SUMMARY:${esc(title)}`,
-    `LOCATION:${esc(property.address)}`,
+    `LOCATION:${esc(address)}`,
     `DESCRIPTION:${esc(booking.bookingCode)}`,
     "END:VEVENT",
     "END:VCALENDAR",
@@ -54,14 +54,16 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
 
   if (!booking || !property || !token) {
     return (
-      <div className="mx-auto flex min-h-[70svh] max-w-xl flex-col items-center justify-center px-5 pt-24 text-center">
-        <LockKeyhole className="h-9 w-9 text-fog" strokeWidth={1.2} />
-        <h1 className="display mt-8 text-3xl">{t("portal.title")}</h1>
-        <p className="mt-6 text-sm leading-7 text-mist">{t("portal.invalidLink")}</p>
-        <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-10" })}>
-          {t("common.home")}
-        </Link>
-      </div>
+      <main className="tone-dark">
+        <div className="mx-auto flex min-h-[80svh] max-w-2xl flex-col items-center justify-center px-5 pb-20 pt-32 text-center">
+          <LockKeyhole className="h-9 w-9 text-faint" strokeWidth={1.3} aria-hidden />
+          <h1 className="h-section mt-7">{t("portal.title")}</h1>
+          <p className="lead mt-5">{t("portal.invalidLink")}</p>
+          <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-10" })}>
+            {t("common.home")}
+          </Link>
+        </div>
+      </main>
     );
   }
 
@@ -76,164 +78,165 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
     .filter(Boolean);
   const policyLines = describePolicy(normalizePolicy(property.cancellationPolicy), locale);
   const address = locale === "en" && property.addressEn ? property.addressEn : property.address;
-  const mapsUrl =
-    property.latitude != null && property.longitude != null
-      ? `https://www.google.com/maps/search/?api=1&query=${property.latitude},${property.longitude}`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.address)}`;
+  // 緯度・経度は公開ページ用のおおよその値なので、ここでは住所で検索する
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(property.address.replace(/[（(].*?[)）]/g, "").trim())}`;
   const receiptAvailable = Boolean(booking.paidAt) && booking.grandTotal - booking.refundAmount > 0;
   const active = booking.status === "confirmed";
   const addonNames = booking.selectedAddons.map((a) => `${locale === "en" ? a.nameEn : a.nameJa}${a.quantity > 1 ? ` ×${a.quantity}` : ""}`);
 
   return (
-    <div className="mx-auto max-w-4xl px-5 pb-28 pt-28 md:px-10 md:pt-36">
-      <p className="eyebrow">{property.name}</p>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="display text-4xl md:text-5xl">{t("portal.title")}</h1>
-        <Badge tone={STATUS_TONE[booking.status]}>{t(`portal.status_${booking.status}`)}</Badge>
-      </div>
-      <p className="mt-4 text-sm text-mist">
-        {t("booking.bookingCode")} <span className="ml-2 font-caps tracking-[0.18em] text-paper">{booking.bookingCode}</span>
-      </p>
-
-      {active ? (
-        <section className="mt-12 border border-amber/40 bg-ink-900 p-6 md:p-8">
-          <div className="flex items-center gap-3">
-            <KeyRound className="h-5 w-5 text-amber" strokeWidth={1.4} />
-            <h2 className="eyebrow">{t("portal.pinTitle")}</h2>
-          </div>
-          {showPin ? (
-            <>
-              <p className="mt-5 font-caps text-5xl tracking-[0.4em] text-paper tabular-nums md:text-6xl">{booking.checkinPin}</p>
-              <p className="mt-4 text-xs text-fog">{t("portal.pinNote", { time: property.checkInTime })}</p>
-            </>
-          ) : (
-            <p className="mt-4 text-sm leading-7 text-mist">{t("portal.pinHidden", { date: dateLong(booking.checkIn) })}</p>
-          )}
-        </section>
-      ) : null}
-
-      <section className="mt-12 grid gap-px border border-line bg-line sm:grid-cols-2">
-        <div className="bg-ink-950 p-6">
-          <p className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("portal.stay")}</p>
-          <p className="mt-3 text-paper">
-            {dateLong(booking.checkIn)} <span className="text-xs text-fog">{property.checkInTime}〜</span>
-          </p>
-          <p className="mt-1 text-paper">
-            → {dateLong(booking.checkOut)} <span className="text-xs text-fog">〜{property.checkOutTime}</span>
-          </p>
-          <p className="mt-2 text-xs text-mist">
-            {t("common.nights", { count: booking.nights })} · {t(`booking.purpose_${booking.purpose}`)}
-          </p>
+    <main className="tone-dark">
+      <div className="mx-auto max-w-4xl px-5 pb-28 pt-[calc(var(--banner-h,0px)+7rem)] md:px-10 md:pt-[calc(var(--banner-h,0px)+10rem)]">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <h1 className="h-section">{t("portal.title")}</h1>
+          <Badge tone={STATUS_TONE[booking.status]}>{t(`portal.status_${booking.status}`)}</Badge>
         </div>
-        <div className="bg-ink-950 p-6">
-          <p className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("portal.guests")}</p>
-          <p className="mt-3 text-paper">{t("portal.guestsValue", { adults: booking.adults, children: booking.children })}</p>
-          <p className="mt-2 text-xs text-mist">{booking.guestName}</p>
-          {addonNames.length ? <p className="mt-2 text-xs leading-5 text-fog">{addonNames.join(" / ")}</p> : null}
-        </div>
-        <div className="bg-ink-950 p-6 sm:col-span-2">
-          <p className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("portal.payment")}</p>
-          <div className="mt-3 flex flex-wrap items-baseline justify-between gap-4">
-            <p className="price text-2xl text-paper">{formatJPY(booking.grandTotal, locale)}</p>
-            <div className="text-right text-xs text-mist">
+        <p className="mt-4 text-base text-soft">
+          {t("booking.bookingCode")} <span className="ml-2 tabular-nums text-fg">{booking.bookingCode}</span>
+        </p>
+
+        {active ? (
+          <section className="mt-12 border border-accent bg-surface p-6 md:p-9">
+            <h2 className="flex items-center gap-3 text-base font-medium text-fg">
+              <KeyRound className="h-5 w-5 text-accent" strokeWidth={1.5} aria-hidden />
+              {t("portal.pinTitle")}
+            </h2>
+            {showPin ? (
+              <>
+                <p className="mt-5 text-5xl font-medium tracking-[0.3em] text-fg tabular-nums md:text-6xl">{booking.checkinPin}</p>
+                <p className="mt-4 text-[0.95rem] text-soft">{t("portal.pinNote", { time: property.checkInTime })}</p>
+              </>
+            ) : (
+              <p className="body mt-3">{t("portal.pinHidden", { date: dateLong(booking.checkIn) })}</p>
+            )}
+          </section>
+        ) : null}
+
+        <dl className="mt-12 grid border-t border-rule sm:grid-cols-2 sm:gap-x-10">
+          <Item label={t("common.checkIn")} note={t("guide.from", { time: property.checkInTime })}>
+            {dateLong(booking.checkIn)}
+          </Item>
+          <Item label={t("common.checkOut")} note={t("guide.until", { time: property.checkOutTime })}>
+            {dateLong(booking.checkOut)}
+          </Item>
+          <Item
+            label={t("portal.stay")}
+            note={addonNames.length ? addonNames.join(locale === "ja" ? "、" : ", ") : undefined}
+          >
+            {t("common.nights", { count: booking.nights })}
+            {booking.purpose === "stay" ? null : `${locale === "ja" ? "・" : ", "}${t(`booking.purpose_${booking.purpose}`)}`}
+          </Item>
+          <Item label={t("portal.guests")} note={booking.guestName}>
+            {t("portal.guestsValue", { adults: booking.adults, children: booking.children })}
+          </Item>
+        </dl>
+
+        <section className="mt-14">
+          <h2 className="h-sub">{t("portal.payment")}</h2>
+          <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-t border-rule pt-5">
+            <p className="price font-display text-[2.2rem] font-medium leading-none text-fg">{formatJPY(booking.grandTotal, locale)}</p>
+            <div className="text-[0.95rem] leading-7 text-soft">
               {booking.paidAt ? (
                 <p>
-                  {t("portal.paidAt")}: {formatDateTime(booking.paidAt, locale)}
+                  {t("portal.paidAt")}: {dateLong(todayInTokyo(booking.paidAt))}
                 </p>
               ) : null}
               {booking.refundAmount > 0 ? (
-                <p className="mt-1 text-amber">
+                <p className="text-accent">
                   {t("portal.refunded")}: {formatJPY(booking.refundAmount, locale)}
                 </p>
               ) : null}
             </div>
           </div>
-          <div className="mt-6 flex flex-wrap gap-3">
+          <div className="mt-7 flex flex-wrap gap-3">
             {receiptAvailable ? (
-              <a
-                href={`/api/stays/${booking.bookingCode}/receipt?t=${encodeURIComponent(token)}`}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                <Download className="h-4 w-4" strokeWidth={1.5} /> {t("portal.receipt")}
+              <a href={`/api/stays/${booking.bookingCode}/receipt?t=${encodeURIComponent(token)}`} className={buttonVariants({ variant: "outline" })}>
+                <Download className="h-4 w-4" strokeWidth={1.6} aria-hidden /> {t("portal.receipt")}
               </a>
             ) : null}
             {active ? (
               <a
-                href={icsDataUri(booking, property, `${property.name} (${booking.bookingCode})`)}
+                href={icsDataUri(booking, property, `${property.name} (${booking.bookingCode})`, address)}
                 download={`${booking.bookingCode}.ics`}
-                className={buttonVariants({ variant: "ghost", size: "sm" })}
+                className={buttonVariants({ variant: "outline" })}
               >
-                <CalendarPlus className="h-4 w-4" strokeWidth={1.5} /> {t("portal.addToCalendar")}
+                <CalendarPlus className="h-4 w-4" strokeWidth={1.6} aria-hidden /> {t("portal.addToCalendar")}
               </a>
             ) : null}
           </div>
-          {receiptAvailable ? <p className="mt-3 text-[0.7rem] text-fog">{t("portal.receiptNote")}</p> : null}
+          {receiptAvailable && property.issueQualifiedInvoice ? <p className="label mt-3">{t("portal.receiptNote")}</p> : null}
+        </section>
+
+        {active && guide ? (
+          <Section title={t("portal.checkinGuide")}>
+            <p className="body whitespace-pre-line">{guide}</p>
+          </Section>
+        ) : null}
+
+        <Section title={t("portal.access")}>
+          <p className="flex items-start gap-3 text-base leading-7 text-fg">
+            <MapPin className="mt-1 h-5 w-5 shrink-0 text-accent" strokeWidth={1.5} aria-hidden />
+            {active ? address : localized(property, "location", locale)}
+          </p>
+          {access ? <p className="body mt-4 whitespace-pre-line">{access}</p> : null}
+          {active ? (
+            <a href={mapsUrl} target="_blank" rel="noreferrer" className="text-link mt-4 inline-block text-base">
+              {t("location.mapLink")}
+            </a>
+          ) : null}
+        </Section>
+
+        {rules.length ? (
+          <Section title={t("portal.houseRules")}>
+            <Lines items={[t("guide.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }), ...rules]} />
+          </Section>
+        ) : null}
+
+        <Section title={t("portal.cancellation")}>
+          <Lines items={policyLines} />
+          {booking.cancellationReason && booking.status === "cancelled" ? <p className="label mt-4">{booking.cancellationReason}</p> : null}
+        </Section>
+
+        <Section title={t("portal.contact")}>
+          <p className="body">{t("portal.contactBody")}</p>
+          <p className="mt-4">
+            {property.contactEmail ? (
+              <a
+                href={`mailto:${property.contactEmail}?subject=${encodeURIComponent(`[${booking.bookingCode}] ${property.name}`)}`}
+                className="text-link text-base"
+              >
+                {property.contactEmail}
+              </a>
+            ) : (
+              <Link href="/contact" className="text-link text-base">
+                {t("portal.contactForm")}
+              </Link>
+            )}
+          </p>
+        </Section>
+
+        <div className="mt-16 border-t border-rule pt-7 text-sm leading-7 text-faint">
+          <p>
+            {t(`license.${LICENSE_LABEL_KEYS[property.licenseType]}`)}: {property.licenseNumber ?? "—"}
+          </p>
+          <p>
+            {t("license.operator")}: {operatorName(property, locale)}
+          </p>
+          <p className="mt-3">{t("booking.portalNote")}</p>
         </div>
-      </section>
-
-      {active && guide ? (
-        <Section title={t("portal.checkinGuide")}>
-          <p className="whitespace-pre-line text-sm leading-8 text-mist">{guide}</p>
-        </Section>
-      ) : null}
-
-      <Section title={t("portal.access")}>
-        <p className="flex items-start gap-2 text-sm text-paper">
-          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber" strokeWidth={1.5} />
-          {active ? address : localized(property, "location", locale)}
-        </p>
-        {access ? <p className="mt-4 whitespace-pre-line text-sm leading-8 text-mist">{access}</p> : null}
-        {active ? (
-          <a href={mapsUrl} target="_blank" rel="noreferrer" className="mt-4 inline-block text-xs tracking-[0.18em] text-amber hover:underline">
-            {t("villa.mapLink")} ↗
-          </a>
-        ) : null}
-      </Section>
-
-      {rules.length ? (
-        <Section title={t("portal.houseRules")}>
-          <ul className="space-y-2 text-sm leading-7 text-mist">
-            <li>{t("villa.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime })}</li>
-            {rules.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      <Section title={t("portal.cancellation")}>
-        <ul className="space-y-1 text-sm leading-7 text-mist">
-          {policyLines.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-        {booking.cancellationReason && booking.status === "cancelled" ? (
-          <p className="mt-4 text-xs text-fog">{booking.cancellationReason}</p>
-        ) : null}
-      </Section>
-
-      <Section title={t("portal.contact")}>
-        <p className="text-sm leading-7 text-mist">{t("portal.contactBody")}</p>
-        {property.contactEmail ? (
-          <a
-            href={`mailto:${property.contactEmail}?subject=${encodeURIComponent(`[${booking.bookingCode}] ${property.name}`)}`}
-            className="mt-4 inline-flex items-center gap-2 text-sm text-amber hover:underline"
-          >
-            <Mail className="h-4 w-4" strokeWidth={1.5} /> {property.contactEmail}
-          </a>
-        ) : (
-          <Link href={`/villas/${property.slug}#inquiry`} className="mt-4 inline-flex items-center gap-2 text-sm text-amber hover:underline">
-            <Mail className="h-4 w-4" strokeWidth={1.5} /> {t("portal.contactForm")}
-          </Link>
-        )}
-      </Section>
-
-      <div className="mt-16 border-t border-line pt-8 text-xs leading-6 text-fog">
-        <p>
-          {t(`villa.${LICENSE_LABEL_KEYS[property.licenseType]}`)}: {property.licenseNumber ?? "—"} · {t("villa.operator")}: {property.entityName}
-        </p>
-        <p className="mt-2">{t("booking.portalNote")}</p>
       </div>
+    </main>
+  );
+}
+
+function Item({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
+  return (
+    <div className="border-b border-rule py-5">
+      <dt className="label">{label}</dt>
+      <dd className="mt-1 text-lg text-fg">
+        {children}
+        {note ? <span className="mt-0.5 block text-[0.95rem] leading-7 text-soft">{note}</span> : null}
+      </dd>
     </div>
   );
 }
@@ -241,8 +244,20 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-14">
-      <h2 className="eyebrow">{title}</h2>
-      <div className="mt-5">{children}</div>
+      <h2 className="h-sub">{title}</h2>
+      <div className="mt-4">{children}</div>
     </section>
+  );
+}
+
+function Lines({ items }: { items: string[] }) {
+  return (
+    <ul className="border-t border-rule">
+      {items.map((l) => (
+        <li key={l} className="body border-b border-rule py-3.5">
+          {l}
+        </li>
+      ))}
+    </ul>
   );
 }

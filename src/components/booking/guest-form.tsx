@@ -96,11 +96,9 @@ export function GuestForm({
   }
 
   return (
-    <fieldset className="border border-line p-5 md:p-7">
-      <legend className="px-2 font-caps text-[0.65rem] tracking-[0.3em] text-amber">
-        {primary ? t("representative") : t("companion", { index })}
-      </legend>
-      <div className="grid gap-5 md:grid-cols-2">
+    <fieldset className="border-t border-rule-strong pt-6">
+      <legend className="h-sub float-left mb-6 w-full">{primary ? t("representative") : t("companion", { index, number: index + 1 })}</legend>
+      <div className="clear-both grid gap-6 md:grid-cols-2">
         <Field label={t("fullName")} htmlFor={id("name")} required error={errors.fullName} className="md:col-span-2">
           <Input
             id={id("name")}
@@ -167,16 +165,18 @@ export function GuestForm({
         </Field>
         {value.nationality && value.nationality !== "JP" ? (
           <div className="md:col-span-2">
-            <p className="mb-2 text-[0.7rem] uppercase tracking-[0.22em] text-mist">{t("hasJapaneseAddress")}</p>
-            <div className="flex gap-2">
+            <p id={id("jp")} className="mb-2 text-sm text-soft">
+              {t("hasJapaneseAddress")}
+            </p>
+            <div className="flex gap-2" role="group" aria-labelledby={id("jp")}>
               {[true, false].map((v) => (
                 <button
                   key={String(v)}
                   type="button"
                   onClick={() => onChange({ hasJapaneseAddress: v })}
                   className={cn(
-                    "cursor-pointer border px-5 py-2 text-sm transition-colors",
-                    value.hasJapaneseAddress === v ? "border-amber text-amber" : "border-line-strong text-mist hover:text-paper",
+                    "min-h-12 cursor-pointer border px-7 text-base transition-colors",
+                    value.hasJapaneseAddress === v ? "border-accent text-accent" : "border-rule-strong text-soft hover:text-fg",
                   )}
                   aria-pressed={value.hasJapaneseAddress === v}
                 >
@@ -192,7 +192,7 @@ export function GuestForm({
               className="mb-3"
               checked={value.sameAddress}
               onChange={(e) => onChange({ sameAddress: e.target.checked })}
-              label={<span className="text-xs">{t("sameAddress")}</span>}
+              label={t("sameAddress")}
             />
           ) : null}
           {!value.sameAddress ? (
@@ -208,8 +208,8 @@ export function GuestForm({
           ) : null}
         </Field>
         {passport ? (
-          <div className="grid gap-5 border-t border-line pt-5 md:col-span-2 md:grid-cols-2">
-            <p className="text-xs leading-6 text-amber md:col-span-2">{t("passportRequired")}</p>
+          <div className="grid gap-6 border-t border-rule pt-6 md:col-span-2 md:grid-cols-2">
+            <p className="text-[0.95rem] leading-7 text-accent md:col-span-2">{t("passportRequired")}</p>
             <Field label={t("passportNumber")} htmlFor={id("pp")} required error={errors.passportNumber}>
               <Input
                 id={id("pp")}
@@ -224,8 +224,8 @@ export function GuestForm({
               <Field label={t("passportImage")} required error={errors.passportUploadToken ?? uploadError ?? undefined} hint={t("passportImageHint")}>
                 <label
                   className={cn(
-                    "flex h-12 cursor-pointer items-center gap-3 border border-dashed px-4 text-sm transition-colors",
-                    upload === "done" ? "border-success/50 text-success" : "border-line-strong text-mist hover:border-amber/60",
+                    "flex h-13 cursor-pointer items-center gap-3 border border-dashed px-4 text-base transition-colors has-focus-visible:outline-2 has-focus-visible:outline-accent",
+                    upload === "done" ? "border-success/60 text-success" : "border-rule-strong text-soft hover:border-accent",
                   )}
                 >
                   {upload === "uploading" ? (
@@ -236,18 +236,20 @@ export function GuestForm({
                     <Upload className="h-4 w-4" />
                   )}
                   <span className="truncate">
-                    {upload === "uploading" ? t("passportUploading") : upload === "done" ? `${t("passportUploaded")} — ${value.passportFileName}` : t("passportImage")}
+                    {upload === "uploading" ? t("passportUploading") : upload === "done" ? `${t("passportUploaded")}: ${value.passportFileName}` : t("passportImage")}
                   </span>
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                     className="sr-only"
+                    aria-label={t("passportImage")}
+                    aria-invalid={Boolean(errors.passportUploadToken)}
                     onChange={(e) => onFile(e.target.files?.[0])}
                   />
                 </label>
               </Field>
             ) : (
-              <p className="self-end text-xs leading-6 text-fog">{t("passportStorageDisabled")}</p>
+              <p className="self-end text-[0.95rem] leading-7 text-soft">{t("passportStorageDisabled")}</p>
             )}
           </div>
         ) : null}

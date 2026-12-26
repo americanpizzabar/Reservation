@@ -1,34 +1,87 @@
 @import "tailwindcss";
 
 /* -------------------------------------------------------------------------- */
-/* LUMINA デザイントークン（ダーク・ラグジュアリー）                              */
+/* LUMINA FUJI デザイントークン                                                  */
+/*   黒は玄関サインの石板、金は稜線の線画、明るい面は館内の白い壁から取っている      */
 /* -------------------------------------------------------------------------- */
 @theme {
   --color-ink-950: #0a0a0a;
-  --color-ink-900: #0e0e0e;
-  --color-ink-850: #121212;
-  --color-ink-800: #141414;
-  --color-ink-750: #1a1a1a;
-  --color-ink-700: #222222;
-  --color-ink-600: #2e2e2e;
+  --color-ink-900: #101010;
+  --color-ink-850: #141414;
+  --color-ink-800: #171717;
+  --color-ink-750: #1c1c1c;
+  --color-ink-700: #242424;
+  --color-ink-600: #3d3d40;
   --color-paper: #f5f5f5;
   --color-mist: #a1a1aa;
-  --color-fog: #71717a;
+  --color-fog: #8c8c95;
   --color-amber: #d4a373;
   --color-amber-light: #e7c39b;
   --color-amber-dark: #b8875a;
-  --color-line: rgb(255 255 255 / 0.08);
-  --color-line-strong: rgb(255 255 255 / 0.16);
-  --color-danger: #f08c8c;
+  --color-gold: #f0dcb4;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-line-strong: rgb(255 255 255 / 0.22);
+  --color-danger: #f09a9a;
   --color-success: #9fd8b0;
 
   --font-display: var(--font-cormorant), var(--font-noto-serif-jp), "Hiragino Mincho ProN", serif;
   --font-caps: var(--font-cinzel), var(--font-cormorant), serif;
   --font-sans: var(--font-inter), var(--font-noto-sans-jp), "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
-  --font-serif-jp: var(--font-noto-serif-jp), "Hiragino Mincho ProN", serif;
 
   --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
-  --tracking-luxe: 0.32em;
+  /* 有機ELがふわっと灯るときの明るさの変化 */
+  --ease-lamp: cubic-bezier(0.3, 0, 0.12, 1);
+}
+
+/* 面の明暗（.tone-dark / .tone-light）に追従する色。bg-surface / text-soft などで使う */
+@theme inline {
+  --color-ground: var(--t-ground);
+  --color-surface: var(--t-surface);
+  --color-fg: var(--t-fg);
+  --color-soft: var(--t-soft);
+  --color-faint: var(--t-faint);
+  --color-rule: var(--t-rule);
+  --color-rule-strong: var(--t-rule-strong);
+  --color-accent: var(--t-accent);
+  --color-action: var(--t-action);
+  --color-action-hover: var(--t-action-hover);
+  --color-on-action: var(--t-on-action);
+  --color-alert: var(--t-alert);
+}
+
+:root,
+.tone-dark {
+  --t-ground: #0a0a0a;
+  --t-surface: #141414;
+  --t-fg: #f5f5f5;
+  --t-soft: #c3c3c8;
+  --t-faint: #a1a1aa;
+  --t-rule: rgb(255 255 255 / 0.13);
+  --t-rule-strong: rgb(255 255 255 / 0.3);
+  --t-accent: #d4a373;
+  --t-action: #d4a373;
+  --t-action-hover: #e7c39b;
+  --t-on-action: #0a0a0a;
+  --t-alert: #f09a9a;
+}
+.tone-light {
+  --t-ground: #ebeae6;
+  --t-surface: #f7f6f3;
+  --t-fg: #171614;
+  --t-soft: #45423d;
+  --t-faint: #625e57;
+  --t-rule: rgb(23 22 20 / 0.17);
+  --t-rule-strong: rgb(23 22 20 / 0.4);
+  --t-accent: #7b5325;
+  --t-action: #171614;
+  --t-action-hover: #3a3630;
+  --t-on-action: #f7f6f3;
+  --t-alert: #a3302c;
+}
+.tone-dark,
+.tone-light {
+  background-color: var(--t-ground);
+  color: var(--t-fg);
 }
 
 @layer base {
@@ -36,6 +89,7 @@
     color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    scroll-padding-top: calc(var(--banner-h, 0px) + 6rem);
   }
   body {
     @apply bg-ink-950 text-paper font-sans antialiased;
@@ -44,14 +98,13 @@
   }
   ::selection {
     background: rgb(212 163 115 / 0.35);
-    color: #fff;
   }
   :focus-visible {
-    outline: 1px solid var(--color-amber);
+    outline: 2px solid var(--t-accent);
     outline-offset: 3px;
   }
-  input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: invert(0.8);
+  .tone-light {
+    color-scheme: light;
   }
   @media (prefers-reduced-motion: reduce) {
     html {
@@ -61,46 +114,121 @@
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
     }
   }
 }
 
 @layer components {
-  .eyebrow {
-    @apply font-caps text-[0.68rem] uppercase tracking-[0.42em] text-amber;
+  .wrap {
+    @apply mx-auto w-full max-w-[84rem] px-5 md:px-10 xl:px-14;
   }
-  .display {
-    @apply font-display font-light tracking-wide;
+  .section {
+    padding-block: clamp(5rem, 11vw, 9.5rem);
+  }
+
+  /* 見出し：欧文は Cormorant、和文は Noto Serif JP（和文は字面が大きいので一段小さく） */
+  .h-display,
+  .h-section,
+  .h-sub {
+    font-family: var(--font-display);
+    font-weight: 500;
+    text-wrap: balance;
+  }
+  .h-display {
+    font-size: clamp(2.6rem, 5.6vw, 5rem);
+    line-height: 1.04;
+    letter-spacing: -0.015em;
+  }
+  .h-section {
+    font-size: clamp(2.2rem, 4.1vw, 3.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.01em;
+  }
+  .h-sub {
+    font-size: clamp(1.5rem, 2vw, 1.9rem);
+    line-height: 1.2;
+  }
+  html:lang(ja) :is(.h-display, .h-section, .h-sub) {
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    word-break: auto-phrase;
+  }
+  html:lang(ja) .h-display {
+    font-size: clamp(1.9rem, 4.1vw, 3.7rem);
+    line-height: 1.4;
+  }
+  html:lang(ja) .h-section {
+    font-size: clamp(1.65rem, 3vw, 2.65rem);
+    line-height: 1.45;
+  }
+  html:lang(ja) .h-sub {
+    font-size: clamp(1.2rem, 1.6vw, 1.5rem);
+    line-height: 1.55;
+  }
+
+  .lead {
+    font-size: clamp(1.05rem, 1.2vw, 1.18rem);
+    line-height: 1.72;
+    color: var(--t-soft);
+    max-width: 36em;
+    text-wrap: pretty;
+  }
+  .body {
+    font-size: 1rem;
+    line-height: 1.75;
+    color: var(--t-soft);
+    text-wrap: pretty;
+  }
+  html:lang(ja) :is(.lead, .body) {
+    line-height: 2;
+    word-break: auto-phrase;
+  }
+  .label {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--t-faint);
+  }
+  /* 数字：Cormorant の既定は高さのそろわない旧字体なので、見出しでも金額でもそろった字形を使う */
+  .font-display,
+  .h-display,
+  .h-section,
+  .h-sub {
+    font-variant-numeric: lining-nums;
   }
   .price {
-    @apply tabular-nums tracking-tight;
+    font-variant-numeric: lining-nums tabular-nums;
   }
-  .hairline {
-    @apply border-line;
+  .price.font-display {
+    font-variant-numeric: lining-nums proportional-nums;
   }
+  .text-link {
+    color: var(--t-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--t-accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.42em;
+    transition: color 0.3s;
+  }
+  .text-link:hover {
+    color: var(--t-accent);
+  }
+
+  /* 館内の有機ELブラケットと同じ、ひし形のしるし */
+  .lamp {
+    display: inline-block;
+    width: 0.44rem;
+    height: 0.44rem;
+    flex-shrink: 0;
+    transform: rotate(45deg);
+    background: var(--t-accent);
+  }
+
+  /* 追従ヘッダー・下部の予約バー。明るい面の上でも黒が濁らず、下の文字が透けないよう不透明にする */
   .glass {
-    background: linear-gradient(180deg, rgb(20 20 20 / 0.72), rgb(10 10 10 / 0.82));
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
-  }
-  .text-balance {
-    text-wrap: balance;
-  }
-  /* 日本語の文節単位での改行（対応ブラウザのみ） */
-  .jp-phrase {
-    word-break: auto-phrase;
-    text-wrap: balance;
-  }
-  .prose-luxe {
-    @apply text-[0.95rem] leading-8 text-mist;
-  }
-  .prose-luxe p + p {
-    @apply mt-4;
-  }
-  .gold-rule {
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgb(212 163 115 / 0.7), transparent);
+    background: #0a0a0a;
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -108,34 +236,191 @@
   .no-scrollbar {
     scrollbar-width: none;
   }
+
+  /* 写真が「灯る」表示（LightOn が画面外の写真にだけ data-light="off" を付ける） */
+  .light-on {
+    position: relative;
+  }
+  .light-on::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #0a0a0a;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 1.7s var(--ease-lamp);
+  }
+  .light-on[data-light="off"]::after {
+    opacity: 0.94;
+    transition: none;
+  }
 }
 
-@keyframes scrollcue {
-  0% {
-    transform: translateY(-100%);
+/* 写真一覧：1列の幅の 1/34 を行の単位にして、写真の縦横比を保ったまま詰めて並べる */
+.photo-wall {
+  --cols: 2;
+  --gap: 0.375rem;
+  container-type: inline-size;
+}
+@media (min-width: 1024px) {
+  .photo-wall {
+    --cols: 3;
+    --gap: 0.75rem;
   }
-  60%,
-  100% {
-    transform: translateY(220%);
+}
+.photo-wall > ul {
+  --row: calc((100cqw - (var(--cols) - 1) * var(--gap)) / var(--cols) / 34);
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-auto-rows: var(--row);
+  grid-auto-flow: dense;
+  column-gap: var(--gap);
+}
+.photo-wall li {
+  padding-bottom: var(--row);
+}
+
+/* 間取り図の文字：図の幅が狭いときは短い部屋名を大きく、広いときは正式な部屋名を出す */
+.plan {
+  container-type: inline-size;
+}
+.plan-name {
+  font-size: 44px;
+}
+.plan-full,
+.plan-note {
+  display: none;
+}
+@container (min-width: 430px) {
+  .plan-name {
+    font-size: 38px;
+  }
+}
+@container (min-width: 540px) {
+  .plan-name {
+    font-size: 30px;
+  }
+  .plan-note {
+    display: inline;
+    font-size: 25px;
+  }
+  .plan-full {
+    display: inline;
+  }
+  .plan-tight {
+    font-size: 25px;
+  }
+  .plan-short {
+    display: none;
   }
 }
 
-/* ドロップダウン（言語メニュー等）の表示アニメーション */
+/* ドロップダウン（言語メニュー等） */
 @keyframes menu-in {
   from {
     opacity: 0;
     transform: translateY(-4px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 .menu-in {
-  animation: menu-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: menu-in 0.22s var(--ease-luxe);
 }
-@media (prefers-reduced-motion: reduce) {
-  .menu-in {
-    animation: none;
+
+/* 予約パネル・メニューの全画面シート */
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.sheet-in {
+  animation: sheet-in 0.5s var(--ease-luxe);
+}
+.fade-in {
+  animation: fade-in 0.4s ease-out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* トップページの主役写真：ダイヤモンド富士に玄関サインの線画（稜線と円）を重ねる    */
+/* 線画は写真と同じ枠の中に置き、どの画面幅でも山頂と太陽の位置がずれないようにする   */
+/* -------------------------------------------------------------------------- */
+.hero {
+  --hero-h: calc(100svh - var(--banner-h, 0px));
+  --oy: 62%;
+  position: relative;
+  height: var(--hero-h);
+  min-height: 38rem;
+  overflow: hidden;
+  background: #0a0a0a;
+}
+.hero-frame {
+  position: absolute;
+  left: 50%;
+  top: var(--oy);
+  width: max(100%, calc(max(var(--hero-h), 38rem) * 1.2664));
+  aspect-ratio: 4050 / 3198;
+  transform: translate(-50%, calc(var(--oy) * -1 - var(--lift, 0px)));
+}
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(10 10 10 / 0.42), transparent 24%, transparent 52%, rgb(10 10 10 / 0.6) 80%, #0a0a0a);
+}
+@media (max-width: 767px) {
+  .hero {
+    --oy: 44%;
+  }
+  .hero-shade {
+    background: linear-gradient(180deg, rgb(10 10 10 / 0.5), transparent 22%, transparent 46%, rgb(10 10 10 / 0.72) 68%, #0a0a0a 92%);
+  }
+}
+/* 縦の短いスマートフォン（ブラウザのバーが出ている状態など）では、山頂を持ち上げて社名と重ならないようにする */
+@media (max-width: 767px) and (max-height: 760px) {
+  .hero {
+    --lift: 4.75rem;
+  }
+}
+.hero-line {
+  fill: none;
+  stroke-width: 1.7;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: draw 2.6s 0.35s var(--ease-lamp) backwards;
+}
+.hero-line--ring {
+  animation-delay: 1.35s;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.hero-rise {
+  animation: hero-rise 1.6s var(--delay, 0.9s) var(--ease-luxe) backwards;
+}
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+/* スクロールに合わせて写真がわずかに沈む（対応ブラウザのみ） */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-drift {
+      animation: hero-drift linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+  }
+}
+@keyframes hero-drift {
+  to {
+    translate: 0 7%;
   }
 }

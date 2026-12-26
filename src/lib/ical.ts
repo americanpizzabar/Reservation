@@ -134,7 +134,7 @@ export function buildIcal(input: {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//LUMINA//Direct Booking Platform//JA",
+    "PRODID:-//LUMINA FUJI//Direct Booking//JA",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeText(input.calendarName)}`,

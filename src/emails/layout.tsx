@@ -1,32 +1,49 @@
-import { Body, Container, Head, Hr, Html, Preview, Section, Text } from "react-email";
+import { Body, Container, Head, Html, Preview, Section, Text } from "react-email";
 import type { ReactNode } from "react";
+import { BRAND } from "@/content/site";
 
+/** サイトと同じ色（漆黒・生成り・真鍮） */
 export const colors = {
   ink: "#0A0A0A",
-  charcoal: "#141414",
-  paper: "#F5F5F5",
-  mute: "#71717A",
-  amber: "#D4A373",
-  line: "#E4E4E7",
+  text: "#27241F",
+  mute: "#6F6A62",
+  gold: "#F0DCB4",
+  line: "#DDD6CA",
+  ground: "#EFEAE1",
+  paper: "#FBF9F5",
 };
 
-export function EmailLayout({ preview, children, footer }: { preview: string; children: ReactNode; footer?: string }) {
+const SERIF = "'Cormorant Garamond', Georgia, 'Hiragino Mincho ProN', 'Yu Mincho', serif";
+const SANS = "'Helvetica Neue', Arial, 'Hiragino Sans', 'Noto Sans JP', sans-serif";
+
+/** 見出し（各メールで共通） */
+export const headingStyle = { fontFamily: SERIF, fontWeight: 500, fontSize: 28, lineHeight: "36px", margin: "0 0 16px", color: colors.ink };
+export const bodyStyle = { fontSize: 15, lineHeight: "26px", margin: "0 0 16px", color: colors.text };
+export const buttonStyle = {
+  backgroundColor: colors.ink,
+  color: colors.paper,
+  padding: "15px 28px",
+  fontSize: 15,
+  lineHeight: "20px",
+  textDecoration: "none",
+  display: "inline-block",
+  marginTop: 8,
+};
+
+export function EmailLayout({ preview, children, footer, lang = "ja" }: { preview: string; children: ReactNode; footer: string; lang?: string }) {
   return (
-    <Html>
+    <Html lang={lang}>
       <Head />
       <Preview>{preview}</Preview>
-      <Body style={{ backgroundColor: colors.paper, margin: 0, padding: "24px 0", fontFamily: "'Helvetica Neue', Arial, 'Hiragino Sans', 'Noto Sans JP', sans-serif" }}>
-        <Container style={{ maxWidth: 560, margin: "0 auto", backgroundColor: "#ffffff", border: `1px solid ${colors.line}` }}>
-          <Section style={{ backgroundColor: colors.ink, padding: "28px 32px" }}>
-            <Text style={{ margin: 0, color: colors.amber, letterSpacing: "0.4em", fontSize: 12 }}>LUMINA</Text>
-            <Text style={{ margin: "6px 0 0", color: "#F5F5F5", fontSize: 11, letterSpacing: "0.2em" }}>PRIVATE VILLAS & LIGHT ARCHITECTURE</Text>
+      <Body style={{ backgroundColor: colors.ground, margin: 0, padding: "32px 0", fontFamily: SANS }}>
+        <Container style={{ maxWidth: 560, margin: "0 auto", backgroundColor: colors.paper }}>
+          <Section style={{ backgroundColor: colors.ink, padding: "34px 36px 32px" }}>
+            <Text style={{ margin: 0, color: colors.gold, fontFamily: `Cinzel, ${SERIF}`, letterSpacing: "0.12em", fontSize: 24, lineHeight: "28px" }}>{BRAND.name}</Text>
+            <Text style={{ margin: "8px 0 0", color: colors.gold, letterSpacing: "0.28em", fontSize: 10, lineHeight: "14px" }}>{BRAND.place}</Text>
           </Section>
-          <Section style={{ padding: "28px 32px" }}>{children}</Section>
-          <Hr style={{ borderColor: colors.line, margin: 0 }} />
-          <Section style={{ padding: "18px 32px" }}>
-            <Text style={{ margin: 0, color: colors.mute, fontSize: 11, lineHeight: "18px" }}>
-              {footer ?? "このメールは送信専用です。ご不明な点は本メールへの返信ではなく、予約ページのお問い合わせ先までご連絡ください。"}
-            </Text>
+          <Section style={{ padding: "36px 36px 32px" }}>{children}</Section>
+          <Section style={{ padding: "20px 36px 28px", borderTop: `1px solid ${colors.line}` }}>
+            <Text style={{ margin: 0, color: colors.mute, fontSize: 12, lineHeight: "20px", whiteSpace: "pre-line" }}>{footer}</Text>
           </Section>
         </Container>
       </Body>
@@ -34,16 +51,31 @@ export function EmailLayout({ preview, children, footer }: { preview: string; ch
   );
 }
 
-export function Row2({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+/** 明細（左に項目、右に値）。rows の区切りは細い線 */
+export function Rows({ rows }: { rows: { label: string; value: string; strong?: boolean }[] }) {
   return (
-    <table width="100%" cellPadding={0} cellSpacing={0} style={{ borderCollapse: "collapse" }}>
+    <table width="100%" cellPadding={0} cellSpacing={0} style={{ borderCollapse: "collapse", margin: "24px 0", borderTop: `1px solid ${colors.line}` }}>
       <tbody>
-        <tr>
-          <td style={{ padding: "6px 0", color: colors.mute, fontSize: 13 }}>{label}</td>
-          <td style={{ padding: "6px 0", textAlign: "right", fontSize: strong ? 16 : 13, fontWeight: strong ? 700 : 400, color: colors.ink }}>
-            {value}
-          </td>
-        </tr>
+        {rows.map((row) => (
+          <tr key={row.label}>
+            <td style={{ padding: "11px 16px 11px 0", borderBottom: `1px solid ${colors.line}`, color: colors.mute, fontSize: 14, lineHeight: "22px", verticalAlign: "top", whiteSpace: "nowrap" }}>
+              {row.label}
+            </td>
+            <td
+              style={{
+                padding: "11px 0",
+                borderBottom: `1px solid ${colors.line}`,
+                textAlign: "right",
+                color: colors.ink,
+                fontSize: row.strong ? 18 : 14,
+                fontWeight: row.strong ? 700 : 400,
+                lineHeight: "22px",
+              }}
+            >
+              {row.value}
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );

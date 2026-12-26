@@ -7,7 +7,7 @@ const globalForStripe = globalThis as unknown as { __luminaStripe?: Stripe };
 export function getStripe(): Stripe | null {
   if (!isStripeEnabled()) return null;
   globalForStripe.__luminaStripe ??= new Stripe(env.stripeSecretKey!, {
-    appInfo: { name: "LUMINA Direct Booking", version: "1.0.0" },
+    appInfo: { name: "LUMINA FUJI Direct Booking", version: "1.0.0" },
     maxNetworkRetries: 2,
   });
   return globalForStripe.__luminaStripe;

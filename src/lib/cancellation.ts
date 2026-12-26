@@ -51,6 +51,16 @@ export function refundPercentFor(policy: CancellationPolicy, daysBefore: number)
   return 0;
 }
 
+/** 全額返金でキャンセルできるのは何日前までか（全額返金の規定がなければ null） */
+export function fullRefundDays(policy: Partial<CancellationPolicy> | null | undefined): number | null {
+  let days: number | null = null;
+  for (const rule of normalizePolicy(policy).rules) {
+    if (rule.refundPercent < 100) break;
+    days = rule.daysBefore;
+  }
+  return days;
+}
+
 export type RefundableBooking = {
   checkIn: ISODate;
   accommodationTotal: number;
@@ -85,39 +95,63 @@ export function calculateRefund(booking: RefundableBooking, policy: Cancellation
   return { daysBefore, refundPercent: percent, refundAmount, maxRefundable };
 }
 
-export function describePolicy(policy: CancellationPolicy, locale: string): string[] {
-  const rules = normalizePolicy(policy).rules;
-  const lines: string[] = [];
-  rules.forEach((rule, i) => {
-    const prev = rules[i - 1];
-    if (locale === "ja") {
-      const range =
-        i === 0
-          ? `チェックイン${rule.daysBefore}日前まで`
-          : rule.daysBefore === 0
-            ? `チェックイン${prev.daysBefore - 1}日前〜当日`
-            : `チェックイン${prev.daysBefore - 1}〜${rule.daysBefore}日前`;
-      lines.push(`${range}：宿泊料金の${rule.refundPercent}%を返金`);
-    } else {
-      const range =
-        i === 0
-          ? `Up to ${rule.daysBefore} days before check-in`
-          : rule.daysBefore === 0
-            ? `${prev.daysBefore - 1} days before to the day of check-in`
-            : `${prev.daysBefore - 1}–${rule.daysBefore} days before check-in`;
-      lines.push(`${range}: ${rule.refundPercent}% refund of the stay`);
-    }
-  });
-  const p = normalizePolicy(policy);
-  const ja = locale === "ja";
-  if (p.refundCleaningFee && p.refundLodgingTax) {
-    lines.push(ja ? "清掃費・宿泊税等はキャンセル時に全額返金" : "Cleaning fee and lodging taxes are refunded in full");
-  } else if (p.refundCleaningFee) {
-    lines.push(ja ? "清掃費はキャンセル時に全額返金（宿泊税等は返金率を適用）" : "The cleaning fee is refunded in full (lodging taxes follow the refund rate)");
-  } else if (p.refundLodgingTax) {
-    lines.push(ja ? "宿泊税等はキャンセル時に全額返金（清掃費は返金率を適用）" : "Lodging taxes are refunded in full (the cleaning fee follows the refund rate)");
-  } else {
-    lines.push(ja ? "清掃費・宿泊税等にも返金率を適用" : "The refund rate also applies to the cleaning fee and lodging taxes");
+/** 規定の1行ごとの期間（「チェックイン30日前まで」など）。rules は日数の多い順 */
+function policyRange(rules: CancellationRule[], i: number, locale: string): string {
+  const rule = rules[i];
+  const prev = rules[i - 1];
+  if (locale === "ja") {
+    return i === 0
+      ? rule.daysBefore === 0
+        ? "チェックイン当日まで"
+        : `チェックイン${rule.daysBefore}日前まで`
+      : rule.daysBefore === 0
+        ? `チェックイン${prev.daysBefore - 1}日前〜当日`
+        : `チェックイン${prev.daysBefore - 1}〜${rule.daysBefore}日前`;
   }
-  return lines;
+  return i === 0
+    ? rule.daysBefore === 0
+      ? "Up to the day of check-in"
+      : `Up to ${rule.daysBefore} days before check-in`
+    : rule.daysBefore === 0
+      ? `Less than ${prev.daysBefore} days before check-in`
+      : `${rule.daysBefore} to ${prev.daysBefore - 1} days before check-in`;
+}
+
+/** 清掃費・宿泊税の扱い */
+function policyFeeNote(policy: CancellationPolicy, locale: string): string {
+  const ja = locale === "ja";
+  if (policy.refundCleaningFee && policy.refundLodgingTax) {
+    return ja ? "清掃費・宿泊税等はキャンセル時に全額返金" : "Cleaning fee and lodging taxes are refunded in full";
+  }
+  if (policy.refundCleaningFee) {
+    return ja ? "清掃費はキャンセル時に全額返金（宿泊税等は返金率を適用）" : "The cleaning fee is refunded in full (lodging taxes follow the refund rate)";
+  }
+  if (policy.refundLodgingTax) {
+    return ja ? "宿泊税等はキャンセル時に全額返金（清掃費は返金率を適用）" : "Lodging taxes are refunded in full (the cleaning fee follows the refund rate)";
+  }
+  return ja ? "清掃費・宿泊税等にも返金率を適用" : "The refund rate also applies to the cleaning fee and lodging taxes";
+}
+
+/** 規定を表にするための行（期間と返金率）と、清掃費・宿泊税の扱い */
+export function policyTable(policy: Partial<CancellationPolicy> | null | undefined, locale: string) {
+  const p = normalizePolicy(policy);
+  // 最後の規定より直前のキャンセルは返金なし（refundPercentFor と同じ扱い）なので、その行も示す
+  const last = p.rules.at(-1);
+  const rules = last && last.daysBefore > 0 ? [...p.rules, { daysBefore: 0, refundPercent: 0 }] : p.rules;
+  return {
+    rows: rules.map((rule, i) => ({ range: policyRange(rules, i, locale), refundPercent: rule.refundPercent })),
+    feeNote: policyFeeNote(p, locale),
+  };
+}
+
+export function describePolicy(policy: CancellationPolicy, locale: string): string[] {
+  const { rows, feeNote } = policyTable(policy, locale);
+  return [
+    ...rows.map(({ range, refundPercent: p }) =>
+      locale === "ja"
+        ? `${range}：${p === 0 ? "返金なし" : p === 100 ? "宿泊料金を全額返金" : `宿泊料金の${p}%を返金`}`
+        : `${range}: ${p === 0 ? "no refund" : p === 100 ? "full refund" : `${p}% refund`} of the stay`,
+    ),
+    feeNote,
+  ];
 }

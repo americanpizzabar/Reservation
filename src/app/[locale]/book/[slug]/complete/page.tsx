@@ -1,8 +1,9 @@
-import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import type { Metadata } from "next";
 import { after } from "next/server";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { AutoRefresh } from "@/components/booking/auto-refresh";
+import { Emblem } from "@/components/site/brand";
 import { buttonVariants } from "@/components/ui/button";
 import type { Booking } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
@@ -50,11 +51,11 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
   if (!found || !token || !safeEqual(found.accessToken, token)) {
     return (
       <Shell>
-        <CircleAlert className="h-10 w-10 text-danger" strokeWidth={1.2} />
-        <h1 className="display mt-8 text-3xl md:text-4xl">{t("booking.failedTitle")}</h1>
-        <p className="mt-6 text-sm leading-7 text-mist">{t("portal.invalidLink")}</p>
-        <Link href={`/villas/${slug}`} className={buttonVariants({ variant: "outline", className: "mt-10" })}>
-          {t("common.back")}
+        <CircleAlert className="h-10 w-10 text-alert" strokeWidth={1.3} aria-hidden />
+        <h1 className="h-section mt-7">{t("booking.failedTitle")}</h1>
+        <p className="lead mt-5">{t("portal.invalidLink")}</p>
+        <Link href="/" className={buttonVariants({ variant: "outline", className: "mt-10" })}>
+          {t("common.home")}
         </Link>
       </Shell>
     );
@@ -65,42 +66,36 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
   const portalHref = `/stays/${booking.bookingCode}?t=${encodeURIComponent(booking.accessToken)}`;
 
   if (state === "confirmed") {
+    const day = (d: string) => formatDate(d, locale, { month: "long", day: "numeric", weekday: "short", year: "numeric" });
     return (
       <Shell>
-        <CircleCheck className="h-10 w-10 text-amber" strokeWidth={1.2} />
-        <p className="eyebrow mt-8">{property?.name}</p>
-        <h1 className="display mt-4 text-3xl md:text-5xl">{t("booking.completeTitle")}</h1>
-        <p className="mt-6 text-sm leading-7 text-mist">
+        <Emblem className="h-20 w-20 text-gold" strokeWidth={2} />
+        <h1 className="h-display mt-9">{t("booking.completeTitle")}</h1>
+        <p className="lead mt-6">
           {isEmailEnabled() ? t("booking.completeLead", { email: booking.guestEmail }) : t("booking.completeLeadNoEmail")}
         </p>
-        <dl className="mt-10 grid gap-6 border-y border-line py-8 text-left sm:grid-cols-2">
-          <div>
-            <dt className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("booking.bookingCode")}</dt>
-            <dd className="mt-2 font-caps text-2xl tracking-[0.18em] text-paper">{booking.bookingCode}</dd>
-          </div>
-          <div>
-            <dt className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("common.total")}</dt>
-            <dd className="price mt-2 text-2xl text-paper">{formatJPY(booking.grandTotal, locale)}</dd>
-          </div>
-          <div>
-            <dt className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("common.checkIn")}</dt>
-            <dd className="mt-2 text-paper">
-              {formatDate(booking.checkIn, locale, { month: "long", day: "numeric", weekday: "short", year: "numeric" })}
-              {property ? <span className="ml-2 text-xs text-fog">{property.checkInTime}〜</span> : null}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-[0.65rem] uppercase tracking-[0.22em] text-fog">{t("common.checkOut")}</dt>
-            <dd className="mt-2 text-paper">
-              {formatDate(booking.checkOut, locale, { month: "long", day: "numeric", weekday: "short", year: "numeric" })}
-              {property ? <span className="ml-2 text-xs text-fog">〜{property.checkOutTime}</span> : null}
-            </dd>
-          </div>
+        <dl className="mt-12 grid w-full border-t border-rule text-left sm:grid-cols-2 sm:gap-x-8">
+          {(
+            [
+              [t("booking.bookingCode"), booking.bookingCode, null],
+              [t("common.totalTaxIncluded"), formatJPY(booking.grandTotal, locale), null],
+              [t("common.checkIn"), day(booking.checkIn), property ? t("guide.from", { time: property.checkInTime }) : null],
+              [t("common.checkOut"), day(booking.checkOut), property ? t("guide.until", { time: property.checkOutTime }) : null],
+            ] as const
+          ).map(([label, value, note]) => (
+            <div key={label} className="border-b border-rule py-5">
+              <dt className="label">{label}</dt>
+              <dd className="mt-1 text-lg tabular-nums text-fg">
+                {value}
+                {note ? <span className="ml-3 text-[0.95rem] text-soft">{note}</span> : null}
+              </dd>
+            </div>
+          ))}
         </dl>
-        <Link href={portalHref} className={buttonVariants({ size: "lg", className: "mt-10 w-full sm:w-auto" })}>
+        <Link href={portalHref} className={buttonVariants({ size: "lg", className: "mt-11 w-full sm:w-auto" })}>
           {t("booking.openPortal")}
         </Link>
-        <p className="mt-6 text-xs leading-6 text-fog">{t("booking.portalNote")}</p>
+        <p className="label mt-6 max-w-[34em]">{t("booking.portalNote")}</p>
       </Shell>
     );
   }
@@ -109,11 +104,11 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
     return (
       <Shell>
         <AutoRefresh />
-        <LoaderCircle className="h-10 w-10 animate-spin text-amber" strokeWidth={1.2} />
-        <h1 className="display mt-8 text-3xl md:text-4xl">{t("booking.processingTitle")}</h1>
-        <p className="mt-6 text-sm leading-7 text-mist">{t("booking.processingLead")}</p>
-        <p className="mt-8 text-xs text-fog">
-          {t("booking.bookingCode")}: <span className="tabular-nums text-paper">{booking.bookingCode}</span>
+        <LoaderCircle className="h-10 w-10 animate-spin text-accent" strokeWidth={1.3} aria-hidden />
+        <h1 className="h-section mt-7">{t("booking.processingTitle")}</h1>
+        <p className="lead mt-5">{t("booking.processingLead")}</p>
+        <p className="label mt-8">
+          {t("booking.bookingCode")}: <span className="tabular-nums text-fg">{booking.bookingCode}</span>
         </p>
       </Shell>
     );
@@ -122,9 +117,9 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
   const conflict = state === "conflict";
   return (
     <Shell>
-      <CircleAlert className="h-10 w-10 text-danger" strokeWidth={1.2} />
-      <h1 className="display mt-8 text-3xl md:text-4xl">{t(conflict ? "booking.conflictTitle" : "booking.failedTitle")}</h1>
-      <p className="mt-6 text-sm leading-7 text-mist">{t(conflict ? "booking.conflictLead" : "booking.failedLead")}</p>
+      <CircleAlert className="h-10 w-10 text-alert" strokeWidth={1.3} aria-hidden />
+      <h1 className="h-section mt-7">{t(conflict ? "booking.conflictTitle" : "booking.failedTitle")}</h1>
+      <p className="lead mt-5">{t(conflict ? "booking.conflictLead" : "booking.failedLead")}</p>
       <Link
         href={`/book/${slug}?checkIn=${booking.checkIn}&checkOut=${booking.checkOut}&adults=${booking.adults}&children=${booking.children}`}
         className={buttonVariants({ variant: conflict ? "outline" : "primary", className: "mt-10" })}
@@ -137,6 +132,8 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-[80svh] max-w-2xl flex-col items-center px-5 pb-24 pt-36 text-center md:pt-44">{children}</div>
+    <main className="tone-dark">
+      <div className="mx-auto flex min-h-[80svh] max-w-3xl flex-col items-center px-5 pb-28 pt-40 text-center md:pt-52">{children}</div>
+    </main>
   );
 }

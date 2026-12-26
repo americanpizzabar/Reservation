@@ -1,6 +1,6 @@
 /**
  * 初期データ投入。
- *  - デモモード: サンプル2物件 + 疑似Airbnb在庫 + サンプル予約（全インスタンスで同一内容になるよう決定的に生成）
+ *  - デモモード: LUMINA FUJI + 疑似Airbnb在庫 + サンプル予約（全インスタンスで同一内容になるよう決定的に生成）
  *  - 本番: `npm run db:seed` で LUMINA FUJI のひな形のみ（非公開）を作成
  * ※ scripts から tsx で実行されるため "server-only" を import しないこと。
  */
@@ -111,7 +111,6 @@ type DemoBookingSpec = {
 
 function demoBookingSpecs(): DemoBookingSpec[] {
   const fuji = SEED_PROPERTIES[0];
-  const forest = SEED_PROPERTIES[1];
   return [
     {
       code: "LMN-DEMO01",
@@ -154,12 +153,12 @@ function demoBookingSpecs(): DemoBookingSpec[] {
       code: "LMN-DEMO03",
       token: "demo-access-token-03",
       pin: "975310",
-      property: forest,
-      offset: 18,
-      nights: 2,
+      property: fuji,
+      offset: 60,
+      nights: 1,
       adults: 3,
       children: 0,
-      addonKeys: [{ key: "sauna-towel" }],
+      addonKeys: [{ key: "breakfast" }],
       locale: "ja",
       status: "confirmed",
       guests: [

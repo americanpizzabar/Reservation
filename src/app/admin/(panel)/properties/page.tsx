@@ -6,18 +6,18 @@ import { PROVIDER_LABEL } from "@/lib/admin/labels";
 import { listAllProperties } from "@/lib/admin/queries";
 import { formatDateTime } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
-import { getMediaForProperties, heroMedia } from "@/lib/properties";
+import { getMediaForProperties, getSiteProperty, heroMedia } from "@/lib/properties";
 
 export const metadata: Metadata = { title: "物件" };
 
 export default async function AdminPropertiesPage() {
-  const props = await listAllProperties();
+  const [props, siteProperty] = await Promise.all([listAllProperties(), getSiteProperty()]);
   const media = await getMediaForProperties(props.map((p) => p.id));
   return (
     <>
       <PageHeader
         title="物件"
-        description="物件情報・写真・オプション・許可番号・同期設定を管理します。"
+        description="物件情報・写真・オプション・許可番号・同期設定を管理します。公開サイトに表示されるのは、公開中の物件のうち表示順がいちばん先の1件です。"
         actions={
           <Link href="/admin/properties/new" className={btnPrimary}>
             ＋ 物件を追加
@@ -55,9 +55,17 @@ export default async function AdminPropertiesPage() {
                     <Link href={`/admin/properties/${p.id}`} className="font-medium hover:text-amber">
                       {p.name}
                     </Link>
-                    <span className="block text-xs text-fog">/villas/{p.slug}</span>
+                    <span className="block text-xs text-fog">{p.slug}</span>
                   </td>
-                  <td className={td}>{p.isPublished ? <span className="text-success">公開中</span> : <span className="text-fog">非公開</span>}</td>
+                  <td className={td}>
+                    {p.id === siteProperty?.id ? (
+                      <span className="text-success">サイトに表示中</span>
+                    ) : p.isPublished ? (
+                      <span className="text-mist">公開中（サイトには出ません）</span>
+                    ) : (
+                      <span className="text-fog">非公開</span>
+                    )}
+                  </td>
                   <td className={`${td} tabular-nums`}>{p.maxGuests}名</td>
                   <td className={`${td} text-xs tabular-nums`}>
                     平日 {formatJPY(p.fallbackWeekdayPrice)}
@@ -78,10 +86,14 @@ export default async function AdminPropertiesPage() {
                     <Link href={`/admin/calendar?property=${p.id}`} className="text-mist hover:text-amber">
                       カレンダー
                     </Link>
-                    <span className="mx-2 text-fog">/</span>
-                    <a href={`/villas/${p.slug}`} target="_blank" rel="noreferrer" className="text-mist hover:text-amber">
-                      表示
-                    </a>
+                    {p.id === siteProperty?.id ? (
+                      <>
+                        <span className="mx-2 text-fog">/</span>
+                        <a href="/ja" target="_blank" rel="noreferrer" className="text-mist hover:text-amber">
+                          サイトを表示
+                        </a>
+                      </>
+                    ) : null}
                   </td>
                 </tr>
               );

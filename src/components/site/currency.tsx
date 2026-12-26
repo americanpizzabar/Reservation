@@ -52,7 +52,7 @@ export function Price({
     <span className={cn("price", className)}>
       {formatJPY(amount, locale)}
       {currency !== "JPY" ? (
-        <span className={cn("text-fog", inline ? "ml-2 text-[0.8em]" : "mt-0.5 block text-[0.72em]", approxClassName)}>
+        <span className={cn("font-sans font-normal text-faint", inline ? "ml-2 text-sm" : "mt-1.5 block text-sm", approxClassName)}>
           ≈ {formatApprox(amount, currency, locale)}
         </span>
       ) : null}
@@ -63,12 +63,12 @@ export function Price({
 export function CurrencySelect({ label, className }: { label: string; className?: string }) {
   const { currency, setCurrency } = useCurrency();
   return (
-    <label className={cn("relative inline-flex items-center", className)}>
+    <label className={cn("relative inline-flex h-11 items-center text-soft transition-colors hover:text-fg", className)}>
       <span className="sr-only">{label}</span>
       <select
         value={currency}
         onChange={(e) => setCurrency(e.target.value as DisplayCurrency)}
-        className="cursor-pointer appearance-none bg-transparent pr-4 font-caps text-[0.68rem] tracking-[0.2em] text-mist hover:text-paper focus:outline-none"
+        className="h-full cursor-pointer appearance-none bg-transparent pr-5 text-sm focus-visible:outline-2 focus-visible:outline-accent"
       >
         {DISPLAY_CURRENCIES.map((c) => (
           <option key={c} value={c} className="bg-ink-850 text-paper">
@@ -76,8 +76,8 @@ export function CurrencySelect({ label, className }: { label: string; className?
           </option>
         ))}
       </select>
-      <svg aria-hidden viewBox="0 0 12 8" className="pointer-events-none absolute right-0 h-1.5 w-2 text-mist">
-        <path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <svg aria-hidden viewBox="0 0 12 8" className="pointer-events-none absolute right-0 h-2 w-2.5">
+        <path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
     </label>
   );

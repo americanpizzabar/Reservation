@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { BRAND, PUBLIC_ADDRESS } from "@/content/site";
 import type { Booking, Property } from "@/db/schema";
 import { formatDate, todayInTokyo } from "@/lib/dates";
 import { CONSUMPTION_TAX_RATE } from "@/lib/pricing";
@@ -25,7 +26,7 @@ function loadFont(): Promise<Buffer> {
 
 const INK = rgb(0.04, 0.04, 0.04);
 const MUTE = rgb(0.42, 0.42, 0.45);
-const AMBER = rgb(0.83, 0.64, 0.45);
+const GOLD = rgb(0.94, 0.86, 0.71);
 const LINE = rgb(0.85, 0.85, 0.87);
 
 function yen(n: number): string {
@@ -71,8 +72,8 @@ export async function renderReceiptPdf(booking: Booking, property: Property): Pr
 
   // Header
   page.drawRectangle({ x: 0, y: 801, width: 595.28, height: 40.89, color: rgb(0.04, 0.04, 0.04) });
-  w.text("LUMINA", left, 816, 11, AMBER);
-  w.right(property.name, right, 816, 10, rgb(0.96, 0.96, 0.96));
+  w.text(property.name, left, 816, 12, GOLD);
+  w.right(BRAND.place, right, 817, 8, GOLD);
 
   w.center(isCancelled ? "領収書（キャンセル料）" : "領 収 書", 297.6, 750, 22);
   w.center("RECEIPT", 297.6, 730, 9, MUTE);
@@ -171,7 +172,8 @@ export async function renderReceiptPdf(booking: Booking, property: Property): Pr
   page.drawRectangle({ x: 320, y: issuerTop - 92, width: right - 320, height: 104, color: rgb(0.97, 0.97, 0.97) });
   w.text("発行者 Issuer", 334, issuerTop - 6, 9, MUTE);
   w.text(property.entityName, 334, issuerTop - 24, 11);
-  const addressLines = property.address.match(/.{1,26}/g) ?? [property.address];
+  const issuerAddress = property.entityAddress ?? PUBLIC_ADDRESS.ja;
+  const addressLines = issuerAddress.match(/.{1,26}/g) ?? [issuerAddress];
   addressLines.slice(0, 2).forEach((line, i) => w.text(line, 334, issuerTop - 42 - i * 13, 8, MUTE));
   if (property.issueQualifiedInvoice && property.invoiceRegistrationNumber) {
     w.text(`登録番号 ${property.invoiceRegistrationNumber}`, 334, issuerTop - 78, 10);

@@ -50,7 +50,7 @@ function authBaseURL() {
  */
 function createAuth(db: Database) {
   return betterAuth({
-    appName: "LUMINA Admin",
+    appName: "LUMINA FUJI Admin",
     baseURL: authBaseURL(),
     secret: signingSecret(),
     database: drizzleAdapter(db, {

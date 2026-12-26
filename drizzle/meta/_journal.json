@@ -15,6 +15,13 @@
       "when": 1796847356546,
       "tag": "0001_min_nights_override",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798230065553,
+      "tag": "0002_operator_details",
+      "breakpoints": true
     }
   ]
 }

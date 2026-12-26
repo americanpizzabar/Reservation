@@ -68,7 +68,7 @@ export async function sendInquiryNotification(inquiry: Inquiry, property: Proper
   if (to.length === 0) return false;
   return sendEmail({
     to,
-    subject: `【お問い合わせ】${property?.name ?? "LUMINA"}：${inquiry.name}様`,
+    subject: `【お問い合わせ】${property?.name ?? "LUMINA FUJI"}：${inquiry.name}様`,
     react: createElement(InquiryEmail, { inquiry, propertyName: property?.name ?? "-" }),
     replyTo: inquiry.email,
   });

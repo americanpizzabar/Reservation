@@ -41,7 +41,7 @@ export const env = {
     return read("RESEND_API_KEY");
   },
   get emailFrom() {
-    return read("EMAIL_FROM") ?? "LUMINA <onboarding@resend.dev>";
+    return read("EMAIL_FROM") ?? "LUMINA FUJI <onboarding@resend.dev>";
   },
   get ownerEmail() {
     return read("OWNER_NOTIFICATION_EMAIL");

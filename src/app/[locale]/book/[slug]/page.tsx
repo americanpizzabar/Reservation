@@ -5,14 +5,14 @@ import { BookFlow, type AddonView } from "@/components/booking/book-flow";
 import { describePolicy, normalizePolicy } from "@/lib/cancellation";
 import { diffDays, isISODate, todayInTokyo } from "@/lib/dates";
 import { env, isDemoMode, isDemoPaymentAllowed, isR2Enabled, isStripeEnabled } from "@/lib/env";
+import { photoUrl } from "@/content/photos";
 import { getActiveAddons, getMedia, getPropertyBySlug, heroMedia, localized } from "@/lib/properties";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/book/[slug]">): Promise<Metadata> {
-  const { locale, slug } = await params;
+  const { locale } = await params;
   const t = await getTranslations({ locale });
-  const property = await getPropertyBySlug(slug);
   return {
-    title: property ? `${t("booking.title")} — ${property.name}` : t("booking.title"),
+    title: t("booking.title"),
     robots: { index: false, follow: false },
   };
 }
@@ -53,7 +53,8 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
   }));
 
   const paymentMode = isStripeEnabled() ? "stripe" : isDemoPaymentAllowed() ? "demo" : "unavailable";
-  const image = hero.day ?? hero.night;
+  // 予約内容の写真は、家の中からの眺めを優先する
+  const image = media.find((m) => m.url === photoUrl("living-fuji")) ?? hero.day ?? hero.night;
 
   return (
     <BookFlow
@@ -71,7 +72,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[lo
       demo={isDemoMode()}
       policyLines={describePolicy(normalizePolicy(property.cancellationPolicy), locale)}
       houseRules={[
-        t("villa.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }),
+        t("guide.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }),
         ...localized(property, "houseRules", locale)
           .split("\n")
           .map((l) => l.trim())

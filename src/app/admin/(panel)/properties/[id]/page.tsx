@@ -19,6 +19,7 @@ import type { Addon } from "@/db/schema";
 import { MEDIA_CATEGORY_LABEL, PRICING_TYPE_LABEL, PURPOSE_LABEL } from "@/lib/admin/labels";
 import { propertyDetail } from "@/lib/admin/queries";
 import { getSiteUrl } from "@/lib/env";
+import { getSiteProperty } from "@/lib/properties";
 import { isPublicUploadEnabled } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +88,7 @@ function AddonFields({ addon, propertyId }: { addon?: Addon; propertyId: string 
 export default async function EditPropertyPage({ params, searchParams }: PageProps<"/admin/properties/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  const detail = await propertyDetail(id);
+  const [detail, siteProperty] = await Promise.all([propertyDetail(id), getSiteProperty()]);
   if (!detail) notFound();
   const { property, media, addons } = detail;
   const icalUrl = `${getSiteUrl()}/api/ical/${property.id}.ics?token=${property.icalExportToken}`;
@@ -106,9 +107,11 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
             <Link href={`/admin/calendar?property=${property.id}`} className={btnOutline}>
               カレンダー
             </Link>
-            <a href={`/villas/${property.slug}`} target="_blank" rel="noreferrer" className={btnOutline}>
-              サイトで表示
-            </a>
+            {siteProperty?.id === property.id ? (
+              <a href="/ja" target="_blank" rel="noreferrer" className={btnOutline}>
+                サイトで表示
+              </a>
+            ) : null}
           </>
         }
       />
@@ -135,7 +138,7 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
 
           <Panel title={`写真・動画（${media.length}）`}>
             <p className="mb-4 text-[0.7rem] leading-5 text-fog">
-              「ヒーロー」に指定した画像の1枚目（並び順）がトップの昼、2枚目が夜のシーンに使われます。動画をヒーロー指定すると背景動画になります。
+              「ヒーロー」に指定した画像のうち、並び順がいちばん先の1枚がトップページの最初に大きく表示されます（横長・長辺2400px以上を推奨）。初期設定のダイヤモンド富士の写真に限り、玄関サインの線画が重なります。ギャラリーや間取りのページの写真は、サイトに組み込み済みのものを使います。
             </p>
             <ul className="space-y-4">
               {media.map((m) => (

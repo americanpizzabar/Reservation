@@ -31,17 +31,16 @@ export function LanguageSwitcher({ className }: { className?: string }) {
       <DropdownMenu.Trigger
         aria-label={`${t("language")}: ${current.native}`}
         className={cn(
-          "group flex h-9 cursor-pointer items-center gap-1.5 font-caps text-[0.68rem] tracking-[0.2em] text-mist transition-colors",
-          "hover:text-paper focus-visible:text-paper focus-visible:outline-none data-[state=open]:text-paper",
+          "group flex h-11 cursor-pointer items-center gap-2 text-sm text-soft transition-colors hover:text-fg data-[state=open]:text-fg",
           pending && "opacity-60",
           className,
         )}
       >
-        <Globe className="h-4 w-4 shrink-0" strokeWidth={1.25} aria-hidden />
+        <Globe className="h-[1.1rem] w-[1.1rem] shrink-0" strokeWidth={1.4} aria-hidden />
         <span className="hidden sm:inline">{current.native}</span>
         <span className="sm:hidden">{current.short}</span>
         <ChevronDown
-          className="h-3 w-3 shrink-0 transition-transform duration-300 group-data-[state=open]:rotate-180"
+          className="h-3.5 w-3.5 shrink-0 transition-transform duration-300 group-data-[state=open]:rotate-180"
           strokeWidth={1.5}
           aria-hidden
         />
@@ -50,9 +49,9 @@ export function LanguageSwitcher({ className }: { className?: string }) {
         <DropdownMenu.Content
           align="end"
           sideOffset={10}
-          className="z-50 min-w-48 border border-line bg-ink-900/95 p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.8)] backdrop-blur-xl menu-in"
+          className="menu-in z-[80] min-w-52 border border-line-strong bg-ink-850 p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)]"
         >
-          <DropdownMenu.Label className="px-3 pb-2 pt-2 font-caps text-[0.58rem] tracking-[0.32em] text-fog">{t("language")}</DropdownMenu.Label>
+          <DropdownMenu.Label className="px-3 pb-1.5 pt-2 text-sm text-mist">{t("language")}</DropdownMenu.Label>
           <DropdownMenu.RadioGroup value={locale} onValueChange={switchTo}>
             {routing.locales.map((l) => (
               <DropdownMenu.RadioItem
@@ -60,13 +59,13 @@ export function LanguageSwitcher({ className }: { className?: string }) {
                 value={l}
                 lang={l}
                 className={cn(
-                  "flex cursor-pointer items-center justify-between gap-8 px-3 py-2.5 text-sm text-mist outline-none transition-colors",
-                  "data-[highlighted]:bg-white/6 data-[highlighted]:text-paper data-[state=checked]:text-amber",
+                  "flex cursor-pointer items-center justify-between gap-8 px-3 py-3 text-base text-paper outline-none transition-colors",
+                  "data-[highlighted]:bg-white/8 data-[state=checked]:text-amber",
                 )}
               >
                 <span>{LOCALE_LABELS[l].native}</span>
                 <DropdownMenu.ItemIndicator>
-                  <Check className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+                  <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                 </DropdownMenu.ItemIndicator>
               </DropdownMenu.RadioItem>
             ))}

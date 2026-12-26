@@ -46,5 +46,17 @@ export const bundledMigrations: BundledMigration[] = [
       "ALTER TABLE `daily_inventory_rates` ADD `min_nights_override` integer;",
       "\n-- デモ用の疑似同期データが生成していた最低泊数（土曜・祝前日など2泊）を消去\nUPDATE `daily_inventory_rates` SET `min_nights` = NULL WHERE `source` = 'mock';"
     ]
+  },
+  {
+    "tag": "0002_operator_details",
+    "folderMillis": 1798230065553,
+    "hash": "f6eead4b02d5fa9b683e8432c5da1729df755869caaf7718a5f2b4c774e59875",
+    "sql": [
+      "ALTER TABLE `properties` ADD `entity_name_en` text;",
+      "\nALTER TABLE `properties` ADD `entity_address` text;",
+      "\nALTER TABLE `properties` ADD `entity_address_en` text;",
+      "\nALTER TABLE `properties` ADD `entity_phone` text;",
+      "\nALTER TABLE `properties` ADD `entity_representative` text;"
+    ]
   }
 ];

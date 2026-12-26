@@ -3,6 +3,7 @@ import { ExternalLink, LogOut } from "lucide-react";
 import Link from "next/link";
 import { signOutAction } from "@/app/admin/_actions/auth";
 import { AdminNav } from "@/components/admin/nav";
+import { Wordmark } from "@/components/site/brand";
 import { getDb } from "@/db/client";
 import { inquiries } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
@@ -24,8 +25,8 @@ export default async function AdminPanelLayout({ children }: LayoutProps<"/admin
       <aside className="border-b border-line bg-ink-900 lg:sticky lg:top-0 lg:flex lg:h-svh lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between px-6 py-5 lg:block">
           <Link href="/admin" className="block">
-            <span className="font-caps text-lg tracking-[0.42em] text-paper">LUMINA</span>
-            <span className="mt-1 block text-[0.6rem] uppercase tracking-[0.36em] text-amber">Owner Console</span>
+            <Wordmark />
+            <span className="mt-2 block text-xs text-mist">管理画面</span>
           </Link>
           <Link href="/" target="_blank" className="flex items-center gap-1 text-xs text-mist hover:text-amber lg:mt-4">
             サイトを表示 <ExternalLink className="h-3 w-3" />

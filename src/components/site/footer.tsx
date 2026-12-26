@@ -1,82 +1,93 @@
 import { getLocale, getTranslations } from "next-intl/server";
+import { pick, PUBLIC_ADDRESS } from "@/content/site";
 import type { Property } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
-import { localized } from "@/lib/properties";
+import { operatorName } from "@/lib/properties";
+import { Emblem } from "./brand";
 import { LICENSE_LABEL_KEYS } from "./license";
 
-export async function SiteFooter({ villas }: { villas: Property[] }) {
-  const t = await getTranslations("footer");
-  const tv = await getTranslations("villa");
+const HOUSE_LINKS = [
+  { href: "/house", key: "house" },
+  { href: "/gallery", key: "gallery" },
+  { href: "/location", key: "location" },
+  { href: "/guide", key: "guide" },
+  { href: "/contact", key: "contact" },
+] as const;
+const LEGAL_LINKS = [
+  { href: "/legal/terms", key: "terms" },
+  { href: "/legal/privacy", key: "privacy" },
+  { href: "/legal/commerce", key: "commerce" },
+] as const;
+
+export async function SiteFooter({ property }: { property: Property | null }) {
+  const t = await getTranslations();
   const locale = await getLocale();
   const year = new Date().getFullYear();
+  const link = "inline-block py-1.5 text-[0.95rem] text-soft transition-colors hover:text-fg";
   return (
-    <footer id="contact" className="relative border-t border-line bg-ink-950">
-      <div className="gold-rule absolute inset-x-0 top-0" />
-      <div className="mx-auto grid max-w-7xl gap-14 px-6 py-20 md:grid-cols-12 md:px-10">
-        <div className="md:col-span-4">
-          <p className="font-caps text-2xl tracking-[0.5em] text-paper">LUMINA</p>
-          <p className="mt-4 font-display text-lg italic text-mist">{t("tagline")}</p>
-          {villas[0]?.contactEmail ? (
-            <a href={`mailto:${villas[0].contactEmail}`} className="mt-8 inline-block text-sm text-amber underline-offset-8 hover:underline">
-              {villas[0].contactEmail}
-            </a>
+    <footer className="tone-dark border-t border-rule">
+      <div className="wrap grid gap-14 py-20 md:grid-cols-12 lg:py-24">
+        <div className="md:col-span-5">
+          <div className="flex items-center gap-5 text-gold">
+            <Emblem className="h-16 w-16" strokeWidth={2} />
+            <div>
+              <p className="font-caps text-2xl tracking-[0.1em]">LUMINA FUJI</p>
+              <p className="mt-1.5 text-[0.72rem] tracking-[0.3em]">RESIDENCE YAMANAKAKO</p>
+            </div>
+          </div>
+          {property ? (
+            <div className="mt-8 text-[0.95rem] leading-7 text-soft">
+              <p>{pick(PUBLIC_ADDRESS, locale)}</p>
+              {property.contactEmail ? (
+                <a href={`mailto:${property.contactEmail}`} className="text-link mt-2 inline-block">
+                  {property.contactEmail}
+                </a>
+              ) : null}
+            </div>
           ) : null}
         </div>
-        <div className="md:col-span-3">
-          <p className="eyebrow">{t("villas")}</p>
-          <ul className="mt-5 space-y-3 text-sm text-mist">
-            {villas.map((v) => (
-              <li key={v.id}>
-                <Link href={`/villas/${v.slug}`} className="transition-colors hover:text-paper">
-                  {v.name}
-                  <span className="ml-2 text-fog">{localized(v, "location", locale)}</span>
+
+        <nav className="md:col-span-2" aria-label={t("footer.site")}>
+          <ul>
+            {HOUSE_LINKS.map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} className={link}>
+                  {t(`nav.${l.key}`)}
                 </Link>
               </li>
             ))}
           </ul>
-        </div>
-        <div className="md:col-span-2">
-          <p className="eyebrow">{t("info")}</p>
-          <ul className="mt-5 space-y-3 text-sm text-mist">
-            <li>
-              <Link href="/legal/terms" className="transition-colors hover:text-paper">
-                {t("terms")}
-              </Link>
-            </li>
-            <li>
-              <Link href="/legal/privacy" className="transition-colors hover:text-paper">
-                {t("privacy")}
-              </Link>
-            </li>
-            <li>
-              <Link href="/legal/commerce" className="transition-colors hover:text-paper">
-                {t("commerce")}
-              </Link>
-            </li>
-          </ul>
-        </div>
-        <div className="md:col-span-3">
-          <p className="eyebrow">{t("licenses")}</p>
-          <ul className="mt-5 space-y-4 text-xs leading-6 text-fog">
-            {villas.map((v) => (
-              <li key={v.id}>
-                <span className="text-mist">{v.name}</span>
-                <br />
-                {tv(LICENSE_LABEL_KEYS[v.licenseType])}: {v.licenseNumber ?? "—"}
-                <br />
-                {tv("operator")}: {v.entityName}
+        </nav>
+        <nav className="md:col-span-2" aria-label={t("footer.legal")}>
+          <ul>
+            {LEGAL_LINKS.map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} className={link}>
+                  {t(`footer.${l.key}`)}
+                </Link>
               </li>
             ))}
           </ul>
-        </div>
+        </nav>
+
+        {property ? (
+          <dl className="space-y-4 text-[0.95rem] md:col-span-3">
+            <div>
+              <dt className="text-faint">{t(`license.${LICENSE_LABEL_KEYS[property.licenseType]}`)}</dt>
+              <dd className="mt-0.5 text-soft">{property.licenseNumber ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-faint">{t("license.operator")}</dt>
+              <dd className="mt-0.5 text-soft">{operatorName(property, locale)}</dd>
+            </div>
+          </dl>
+        ) : null}
       </div>
-      <div className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-6 text-[0.7rem] tracking-wider text-fog md:flex-row md:items-center md:justify-between md:px-10">
-          <span>
-            © {year} LUMINA. {t("rights")}
-          </span>
-          <span className="font-caps tracking-[0.3em]">Mt. Fuji · Japan</span>
-        </div>
+      <div className="border-t border-rule">
+        {/* スマートフォンでは下部の予約バーに隠れないよう余白を取る */}
+        <p className="wrap pb-28 pt-6 text-sm text-faint lg:pb-6">
+          © {year} {property?.name ?? "LUMINA FUJI"}
+        </p>
       </div>
     </footer>
   );

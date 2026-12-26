@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { cache } from "react";
 import { getDb } from "@/db/client";
 import { addons, dailyInventoryRates, properties, propertyMedia, type Addon, type Property, type PropertyMedia } from "@/db/schema";
 import { addDays, todayInTokyo, type ISODate } from "@/lib/dates";
@@ -27,10 +28,21 @@ export function localized<T extends Record<string, unknown>>(record: T, field: s
   return (typeof primary === "string" && primary.trim() ? primary : typeof fallback === "string" ? fallback : "") ?? "";
 }
 
+/** 運営者名（英語のページでは、登録があれば英語名を使う） */
+export function operatorName(property: Pick<Property, "entityName" | "entityNameEn">, locale: string): string {
+  return locale === "ja" ? property.entityName : property.entityNameEn?.trim() || property.entityName;
+}
+
 export async function listPublishedProperties(): Promise<Property[]> {
   const db = await getDb();
   return db.select().from(properties).where(eq(properties.isPublished, true)).orderBy(asc(properties.sortOrder), asc(properties.name));
 }
+
+/**
+ * 公開サイトで案内する物件（公開中の物件のうち並び順が先頭の1件）。
+ * データ構造と管理画面は複数物件に対応したまま、サイトは LUMINA FUJI 専用として見せる。
+ */
+export const getSiteProperty = cache(async (): Promise<Property | null> => (await listPublishedProperties())[0] ?? null);
 
 export async function getPropertyBySlug(slug: string, opts: { includeUnpublished?: boolean } = {}) {
   const db = await getDb();
@@ -125,37 +137,13 @@ export async function buildPublicCalendar(property: Property, from: ISODate, to:
   return days;
 }
 
-/** カード表示用：向こう90日の最安単価 */
-export async function lowestNightlyPrice(property: Property): Promise<number | null> {
+/** 向こう90日の最安単価（「1泊 ¥◯◯ から」の表示用） */
+export const lowestNightlyPrice = cache(async (property: Property): Promise<number | null> => {
   const today = todayInTokyo();
   const days = await buildPublicCalendar(property, today, addDays(today, 90));
   const prices = days.filter((d) => d.status === "available" && d.price != null).map((d) => d.price!);
   return prices.length ? Math.min(...prices) : null;
-}
-
-/** 画像が1枚も登録されていない物件で使う代替画像 */
-export const FALLBACK_IMAGE = "/placeholders/living.jpg";
-
-/** 実写ではなくイメージイラスト（public/placeholders）かどうか */
-export function isIllustration(url: string | undefined): boolean {
-  return Boolean(url?.startsWith("/placeholders/"));
-}
-
-/**
- * カテゴリの優先順で、まだ使っていない画像を1枚ずつ選ぶ関数を返す。
- * ヒーロー画像と選んだ画像は使用済みになるため、同じページ内で同じ写真が重ならない。
- */
-export function createImagePicker(media: PropertyMedia[]): (...categories: string[]) => string {
-  const images = media.filter((m) => m.mediaType === "image");
-  const used = new Set(images.filter((m) => m.isHero).map((m) => m.url));
-  return (...categories) => {
-    const hit =
-      categories.map((cat) => images.find((m) => m.category === cat && !used.has(m.url))).find(Boolean) ??
-      images.find((m) => !used.has(m.url));
-    if (hit) used.add(hit.url);
-    return hit?.url ?? images[0]?.url ?? FALLBACK_IMAGE;
-  };
-}
+});
 
 export function heroMedia(media: PropertyMedia[]): { day?: PropertyMedia; night?: PropertyMedia; video?: PropertyMedia } {
   const heroes = media.filter((m) => m.isHero);

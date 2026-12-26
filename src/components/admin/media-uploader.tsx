@@ -77,7 +77,7 @@ export function MediaUploader({ propertyId }: { propertyId: string }) {
         </label>
       </div>
       <label className="flex items-center gap-2 text-xs text-mist">
-        <input type="checkbox" name="isHero" className="accent-amber" /> トップ・ヒーローに使用
+        <input type="checkbox" name="isHero" className="accent-amber" /> トップページのいちばん上に使用
       </label>
       <SubmitButton className={btnPrimary}>{state ? "登録する" : "ファイルを選択してください"}</SubmitButton>
     </ActionForm>

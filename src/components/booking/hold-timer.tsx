@@ -18,9 +18,9 @@ export function HoldTimer({ expiresAt, label, onExpire }: { expiresAt: string; l
   const minutes = Math.floor(remaining / 60_000);
   const seconds = Math.floor((remaining % 60_000) / 1000);
   return (
-    <div className={cn("flex items-center justify-between border px-4 py-3 text-sm", remaining < 120_000 ? "border-danger/50 text-danger" : "border-amber/40 text-amber")}>
-      <span className="text-xs tracking-[0.12em]">{label}</span>
-      <span className="font-caps text-lg tabular-nums tracking-[0.2em]" aria-live="off">
+    <div className={cn("flex items-center justify-between gap-4 border px-5 py-3.5", remaining < 120_000 ? "border-alert text-alert" : "border-rule text-soft")}>
+      <span className="text-[0.95rem]">{label}</span>
+      <span className="text-xl font-medium tabular-nums text-fg" role="timer" aria-live="off">
         {String(minutes).padStart(2, "0")}:{String(seconds).padStart(2, "0")}
       </span>
     </div>

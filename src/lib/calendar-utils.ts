@@ -33,19 +33,34 @@ export function monthGrid(iso: string): (string | null)[] {
   return cells;
 }
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function format(iso: string, locale: string, name: string, options: Intl.DateTimeFormatOptions): string {
+  const key = `${locale}:${name}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", { ...options, timeZone: "UTC" });
+    formatters.set(key, f);
+  }
+  return f.format(new Date(`${iso}T00:00:00Z`));
+}
+
 export function formatMonthTitle(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", { year: "numeric", month: "long", timeZone: "UTC" }).format(
-    new Date(`${iso}T00:00:00Z`),
-  );
+  return format(iso, locale, "month", { year: "numeric", month: "long" });
 }
 
 export function formatShortDate(iso: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", {
-    month: "short",
-    day: "numeric",
-    weekday: "short",
-    timeZone: "UTC",
-  }).format(new Date(`${iso}T00:00:00Z`));
+  return format(iso, locale, "short", { month: "short", day: "numeric", weekday: "short" });
+}
+
+/** 読み上げ・期限表示用（年月日と曜日） */
+export function formatLongDate(iso: string, locale: string): string {
+  return format(iso, locale, "long", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
+}
+
+/** 期限表示用（年月日のみ） */
+export function formatPlainDate(iso: string, locale: string): string {
+  return format(iso, locale, "plain", { year: "numeric", month: "long", day: "numeric" });
 }
 
 export function compactYen(amount: number, locale: string): string {

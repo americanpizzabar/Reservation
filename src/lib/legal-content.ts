@@ -3,40 +3,42 @@ export type LegalDoc = "terms" | "privacy" | "commerce";
 export const LEGAL_DOCS: LegalDoc[] = ["terms", "privacy", "commerce"];
 export const LEGAL_UPDATED = "2026-12-01";
 
-export type Operator = { name: string; address: string; email: string | null };
+export type Operator = { name: string; address: string | null; phone: string | null; representative: string | null; email: string | null };
 type Section = { heading: string; body: string[] };
 export type LegalContent = { intro?: string; sections: Section[]; table?: [string, string][] };
 
 export function legalContent(doc: LegalDoc, locale: string, op: Operator): LegalContent {
   const ja = locale !== "en";
-  const contact = op.email ?? (ja ? "各予約確認ページに記載の連絡先" : "the contact shown on your reservation page");
+  const contact = op.email ?? (ja ? "本サイトのお問い合わせフォーム" : "The contact form on this site");
 
   if (doc === "commerce") {
     return {
       table: ja
         ? [
             ["販売事業者", op.name],
-            ["所在地", op.address || "請求があった場合には遅滞なく開示いたします"],
-            ["電話番号", "請求があった場合には遅滞なく開示いたします"],
+            ...(op.representative ? ([["運営統括責任者", op.representative]] as [string, string][]) : []),
+            ["所在地", op.address ?? "請求があった場合には遅滞なく開示いたします"],
+            ["電話番号", op.phone ?? "請求があった場合には遅滞なく開示いたします"],
             ["メールアドレス", contact],
-            ["販売価格", "各ヴィラの予約画面に表示する金額（消費税込）"],
+            ["販売価格", "予約画面に表示する金額（消費税込）"],
             ["商品代金以外の必要料金", "宿泊税等の公租公課（該当する場合・予約画面に表示）、インターネット接続料金"],
             ["お支払方法", "クレジットカード（Visa / Mastercard / American Express / JCB 等）、Apple Pay、Google Pay"],
             ["お支払時期", "予約手続き完了時に即時決済されます"],
             ["役務の提供時期", "予約時に指定された宿泊日（チェックイン時刻以降）"],
-            ["キャンセル・返金", "各ヴィラのキャンセルポリシーに基づき、決済に使用した支払方法へ返金いたします"],
+            ["キャンセル・返金", "ご利用案内に記載のキャンセル規定に基づき、決済に使用した支払方法へ返金いたします"],
           ]
         : [
             ["Seller", op.name],
-            ["Address", op.address || "Disclosed without delay upon request"],
-            ["Phone", "Disclosed without delay upon request"],
+            ...(op.representative ? ([["Person in charge", op.representative]] as [string, string][]) : []),
+            ["Address", op.address ?? "Disclosed without delay upon request"],
+            ["Phone", op.phone ?? "Disclosed without delay upon request"],
             ["Email", contact],
-            ["Price", "As shown on each villa's booking page (consumption tax included)"],
+            ["Price", "As shown on the booking page (consumption tax included)"],
             ["Additional fees", "Accommodation tax where applicable (shown before payment); internet connection fees"],
             ["Payment methods", "Credit cards (Visa, Mastercard, American Express, JCB, etc.), Apple Pay, Google Pay"],
             ["Payment timing", "Charged immediately when the reservation is completed"],
             ["Service delivery", "On the reserved dates (from the check-in time)"],
-            ["Cancellations & refunds", "Refunded to the original payment method according to each villa's cancellation policy"],
+            ["Cancellations & refunds", "Refunded to the original payment method under the cancellation terms in the stay guide"],
           ],
       sections: [],
     };
@@ -72,12 +74,12 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator): Legal
 
   return ja
     ? {
-        intro: `本規約は、${op.name}（以下「当社」）が本サイトを通じて提供する宿泊施設およびスタジオ・ショールーム利用（以下「本サービス」）の利用条件を定めるものです。`,
+        intro: `本規約は、${op.name}（以下「当社」）が本サイトを通じて提供する宿泊施設「LUMINA FUJI」のご宿泊およびスタジオ・ショールーム利用（以下「本サービス」）の利用条件を定めるものです。`,
         sections: [
           { heading: "第1条（予約の成立）", body: ["宿泊契約は、お客様が予約手続きおよび決済を完了し、本サイト上に予約確定画面が表示された時点で成立します。"] },
           { heading: "第2条（料金）", body: ["料金は予約画面に表示する金額（消費税込）とし、宿泊税等が課される場合は別途表示します。予約完了時にクレジットカード等で全額をお支払いいただきます。"] },
           { heading: "第3条（宿泊者名簿）", body: ["法令に基づき、宿泊者全員の氏名・住所・職業等をご提出いただきます。日本国内に住所を有しない外国籍の方は、旅券番号および旅券の写しのご提出が必要です。ご提出いただけない場合はご宿泊をお断りすることがあります。"] },
-          { heading: "第4条（キャンセル）", body: ["お客様都合によるキャンセルは、各ヴィラのキャンセルポリシーに従い返金額を算定し、決済に使用した支払方法へ返金します。"] },
+          { heading: "第4条（キャンセル）", body: ["お客様都合によるキャンセルは、本サイトのご利用案内に記載のキャンセル規定に従い返金額を算定し、決済に使用した支払方法へ返金します。"] },
           { heading: "第5条（禁止事項）", body: ["定員を超える宿泊、近隣の迷惑となる騒音・パーティー、屋内での喫煙、事前の合意がない商用撮影・イベント、転貸、法令または公序良俗に反する行為を禁止します。"] },
           { heading: "第6条（スタジオ・ショールーム利用）", body: ["撮影・ショールーム目的でのご利用は、予約時に利用目的をお選びいただき、必要に応じて別途お打ち合わせのうえ実施します。"] },
           { heading: "第7条（損害賠償）", body: ["お客様の故意または過失により施設・備品に損害が生じた場合、その損害を賠償していただきます。"] },
@@ -86,12 +88,12 @@ export function legalContent(doc: LegalDoc, locale: string, op: Operator): Legal
         ],
       }
     : {
-        intro: `These terms govern the accommodation and studio / showroom use ("Service") provided by ${op.name} ("we") through this site.`,
+        intro: `These terms govern stays at LUMINA FUJI and its studio and showroom use ("Service"), provided by ${op.name} ("we") through this site.`,
         sections: [
           { heading: "1. Formation of contract", body: ["A reservation is confirmed when you complete the booking and payment and the confirmation screen is displayed."] },
           { heading: "2. Charges", body: ["Prices are as shown on the booking page (consumption tax included); accommodation tax is shown separately where applicable. The full amount is charged at booking."] },
           { heading: "3. Guest registry", body: ["Japanese law requires the name, address and occupation of every guest. Foreign nationals without an address in Japan must provide their passport number and a copy of their passport. We may refuse the stay if this information is not provided."] },
-          { heading: "4. Cancellations", body: ["Refunds for cancellations by the guest are calculated under each villa's cancellation policy and returned to the original payment method."] },
+          { heading: "4. Cancellations", body: ["Refunds for cancellations by the guest are calculated under the cancellation terms in the stay guide on this site and returned to the original payment method."] },
           { heading: "5. Prohibited conduct", body: ["Exceeding the maximum occupancy, parties or noise disturbing neighbours, smoking indoors, commercial shoots or events without prior agreement, subletting, and any unlawful conduct are prohibited."] },
           { heading: "6. Studio & showroom use", body: ["For shoots or showroom use, select the purpose when booking; details may be arranged separately."] },
           { heading: "7. Damage", body: ["Guests are liable for damage to the property or furnishings caused intentionally or negligently."] },

@@ -3,11 +3,12 @@
 import { ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AvailabilityCalendar } from "@/components/reserve/availability-calendar";
+import { useStay } from "@/components/reserve/stay-context";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Textarea } from "@/components/ui/field";
-import { AvailabilityCalendar } from "@/components/villa/availability-calendar";
-import { Stepper } from "@/components/villa/booking-card";
+import { Stepper } from "@/components/ui/stepper";
 import { Link, useRouter } from "@/i18n/navigation";
 import { localePrefix } from "@/i18n/routing";
 import { formatShortDate, nightsBetween } from "@/lib/calendar-utils";
@@ -75,6 +76,9 @@ export function BookFlow(props: Props) {
   const [stay, setStay] = useState(props.initial);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
   const totalGuests = stay.adults + stay.children;
+  const shared = useStay();
+  const setSharedRange = shared?.setRange;
+  const setSharedGuests = shared?.setGuests;
   const [guests, setGuests] = useState<GuestFormState[]>(() => Array.from({ length: totalGuests }, () => emptyGuest(locale)));
   const [specialRequests, setSpecialRequests] = useState("");
   const [agree, setAgree] = useState(false);
@@ -84,6 +88,7 @@ export function BookFlow(props: Props) {
   const [checkout, setCheckout] = useState<CheckoutData | null>(null);
   const [expired, setExpired] = useState(false);
   const [paying, setPaying] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
 
   const availableAddons = props.addons.filter((a) => a.purposes.includes(stay.purpose));
   const selectedAddons = availableAddons
@@ -105,6 +110,12 @@ export function BookFlow(props: Props) {
           : [...prev, ...Array.from({ length: totalGuests - prev.length }, () => emptyGuest(locale))],
     );
   }, [totalGuests, locale]);
+
+  // ここで選び直した日程・人数を、トップページなどの予約欄にも引き継ぐ
+  useEffect(() => {
+    if (props.initial.checkIn || stay.checkIn) setSharedRange?.(stay.checkIn, stay.checkOut);
+  }, [props.initial.checkIn, stay.checkIn, stay.checkOut, setSharedRange]);
+  useEffect(() => setSharedGuests?.(stay.adults, stay.children), [stay.adults, stay.children, setSharedGuests]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -132,8 +143,8 @@ export function BookFlow(props: Props) {
     guests.forEach((g, i) => {
       const e: Partial<Record<keyof GuestFormState, string>> = {};
       if (!g.fullName.trim()) e.fullName = req;
-      if (i === 0 && !EMAIL_RE.test(g.email.trim())) e.email = req;
-      if (i === 0 && g.phone.replace(/\D/g, "").length < 6) e.phone = req;
+      if (i === 0 && !EMAIL_RE.test(g.email.trim())) e.email = g.email.trim() ? t("errors.email_invalid") : req;
+      if (i === 0 && g.phone.replace(/\D/g, "").length < 6) e.phone = g.phone.trim() ? t("errors.phone_invalid") : req;
       if (!g.sameAddress && !g.address.trim()) e.address = req;
       if (!g.occupation.trim()) e.occupation = req;
       if (!g.nationality) e.nationality = req;
@@ -147,14 +158,26 @@ export function BookFlow(props: Props) {
     return Object.keys(errs).length === 0;
   }
 
+  /** 最初の未入力・誤りの欄へ移動して、入力できる状態にする */
+  function focusFirstError() {
+    requestAnimationFrame(() => {
+      const field = detailsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (!field) return;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      field.focus({ preventScroll: true });
+      field.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    });
+  }
+
   async function submitCheckout() {
     setFormError(null);
     if (!validateGuests()) {
       setFormError(t("errors.guest_info"));
+      focusFirstError();
       return;
     }
     if (!agree) {
-      setFormError(t("booking.agreeTerms"));
+      setFormError(t("booking.agreeFirst"));
       return;
     }
     setSubmitting(true);
@@ -255,342 +278,365 @@ export function BookFlow(props: Props) {
   const steps = [t("booking.step1"), t("booking.step2"), t("booking.step3")];
   const mobileTotal =
     ready && breakdown && !quoteError ? (
-      <div className="flex items-baseline justify-between border-t border-line pt-5 lg:hidden">
-        <span className="text-xs tracking-[0.18em] text-mist">{t("common.totalTaxIncluded")}</span>
-        <span className="price text-2xl text-paper">{formatJPY(breakdown.grandTotal, locale)}</span>
+      <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-5 lg:hidden">
+        <span className="text-base text-soft">{t("common.totalTaxIncluded")}</span>
+        <span className="price font-display text-[2rem] font-medium leading-none text-fg">{formatJPY(breakdown.grandTotal, locale)}</span>
       </div>
     ) : null;
+  const unitOf = (a: AddonView) =>
+    a.pricingType === "per_night"
+      ? t("booking.perNight")
+      : a.pricingType === "per_guest"
+        ? t("booking.perGuest")
+        : a.pricingType === "per_unit"
+          ? a.unitLabel || t("booking.perUnit")
+          : t("booking.perStay");
 
   return (
-    <div className="mx-auto max-w-6xl px-5 pb-28 pt-28 md:px-10 md:pt-36">
-      <p className="eyebrow">{props.propertyName}</p>
-      <h1 className="display mt-4 text-4xl md:text-5xl">{t("booking.title")}</h1>
+    <main className="tone-dark">
+      <div className="wrap pb-28 pt-[calc(var(--banner-h,0px)+6.5rem)] lg:pt-[calc(var(--banner-h,0px)+9rem)]">
+        <h1 className="h-section">{t("booking.title")}</h1>
 
-      <ol className="mt-10 grid grid-cols-3 border-b border-line" aria-label="steps">
-        {steps.map((label, i) => {
-          const n = (i + 1) as 1 | 2 | 3;
-          const done = step > n;
-          return (
-            <li key={label} className={cn("relative pb-4", step === n ? "text-paper" : done ? "text-amber" : "text-fog")}>
-              <button
-                type="button"
-                disabled={!done || step === 3}
-                onClick={() => done && step !== 3 && setStep(n)}
-                className="cursor-pointer text-left disabled:cursor-default"
-              >
-                <span className="block font-caps text-[0.6rem] tracking-[0.35em]">0{n}</span>
-                <span className="mt-1 block text-xs tracking-wider md:text-sm">{label}</span>
-              </button>
-              {step === n ? <span className="absolute inset-x-0 -bottom-px h-px bg-amber" /> : null}
-            </li>
-          );
-        })}
-      </ol>
+        <ol className="mt-9 grid grid-cols-3 gap-2 lg:mt-12" aria-label={t("booking.progress")}>
+          {steps.map((label, i) => {
+            const n = (i + 1) as 1 | 2 | 3;
+            const done = step > n;
+            const current = step === n;
+            return (
+              <li key={label} aria-current={current ? "step" : undefined} className={cn("border-t-2 pt-3", current || done ? "border-accent" : "border-rule")}>
+                <button
+                  type="button"
+                  disabled={!done || step === 3}
+                  onClick={() => done && step !== 3 && setStep(n)}
+                  className={cn(
+                    "min-h-11 cursor-pointer text-left text-sm leading-5 disabled:cursor-default md:text-base",
+                    current ? "text-fg" : done ? "text-soft enabled:hover:text-accent" : "text-faint",
+                  )}
+                >
+                  {label}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
 
-      <div className="mt-12 grid gap-12 lg:grid-cols-[1fr_380px]">
-        <div className="min-w-0">
-          {step === 1 ? (
-            <div className="space-y-14">
-              <section>
-                <h2 className="eyebrow">{t("common.selectDates")}</h2>
-                <div className="mt-6 border border-line bg-ink-900 p-4 md:p-6">
-                  <AvailabilityCalendar
-                    slug={props.slug}
-                    today={props.today}
-                    checkIn={stay.checkIn}
-                    checkOut={stay.checkOut}
-                    onChange={(checkIn, checkOut) => setStay((s) => ({ ...s, checkIn, checkOut }))}
-                    minNightsDefault={props.minNightsDefault}
-                  />
-                </div>
-              </section>
-              <section className="grid gap-12 md:grid-cols-2">
-                <div>
-                  <h2 className="eyebrow">{t("common.guests")}</h2>
-                  <div className="mt-4 divide-y divide-line border-y border-line">
-                    <Stepper
-                      label={t("common.adults")}
-                      value={stay.adults}
-                      min={1}
-                      max={props.maxGuests - stay.children}
-                      onChange={(v) => setStay((s) => ({ ...s, adults: v }))}
-                    />
-                    <Stepper
-                      label={t("common.children")}
-                      hint={t("common.childrenHint")}
-                      value={stay.children}
-                      min={0}
-                      max={props.maxGuests - stay.adults}
-                      onChange={(v) => setStay((s) => ({ ...s, children: v }))}
+        <div className="mt-10 grid gap-14 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_25rem] lg:gap-16">
+          <div className="min-w-0">
+            {step === 1 ? (
+              <div className="space-y-16">
+                <section aria-labelledby="book-dates">
+                  <h2 id="book-dates" className="h-sub">
+                    {t("booking.datesTitle")}
+                  </h2>
+                  <div className="-mx-5 mt-6 border-y border-rule bg-surface px-3 py-6 sm:mx-0 sm:border-x sm:p-7">
+                    <AvailabilityCalendar
+                      slug={props.slug}
+                      today={props.today}
+                      checkIn={stay.checkIn}
+                      checkOut={stay.checkOut}
+                      onChange={(checkIn, checkOut) => setStay((s) => ({ ...s, checkIn, checkOut }))}
+                      minNightsDefault={props.minNightsDefault}
                     />
                   </div>
-                  <p className="mt-3 text-xs text-fog">{t("common.maxGuests", { count: props.maxGuests })}</p>
-                </div>
-                <div>
-                  <h2 className="eyebrow">{t("booking.purpose")}</h2>
-                  <div className="mt-4 grid gap-2">
-                    {(["stay", "studio", "showroom"] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setStay((s) => ({ ...s, purpose: p }))}
-                        aria-pressed={stay.purpose === p}
-                        className={cn(
-                          "flex cursor-pointer items-center justify-between border px-4 py-3 text-left text-sm transition-colors",
-                          stay.purpose === p ? "border-amber text-paper" : "border-line text-mist hover:border-line-strong",
-                        )}
-                      >
-                        {t(`booking.purpose_${p}`)}
-                        <span className={cn("h-2 w-2 rounded-full", stay.purpose === p ? "bg-amber" : "bg-ink-600")} />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </section>
-              <section>
-                <h2 className="eyebrow">{t("booking.addons")}</h2>
-                {availableAddons.length === 0 ? (
-                  <p className="mt-4 text-sm text-fog">{t("booking.addonsNone")}</p>
-                ) : (
-                  <ul className="mt-4 divide-y divide-line border-y border-line">
-                    {availableAddons.map((a) => (
-                      <li key={a.id} className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <p className="text-[0.95rem] text-paper">{a.name}</p>
-                          {a.description ? <p className="mt-1 text-xs leading-5 text-fog">{a.description}</p> : null}
-                          <p className="mt-2 text-sm text-amber">
-                            {formatJPY(a.price, locale)}{" "}
-                            <span className="text-xs text-fog">
-                              /{" "}
-                              {a.pricingType === "per_night"
-                                ? t("booking.perNight")
-                                : a.pricingType === "per_guest"
-                                  ? t("booking.perGuest")
-                                  : a.pricingType === "per_unit"
-                                    ? a.unitLabel || t("booking.perUnit")
-                                    : t("booking.perStay")}
-                            </span>
-                          </p>
-                        </div>
-                        <div className="w-44 shrink-0">
-                          <Stepper
-                            label={t("booking.quantity")}
-                            value={addonQty[a.id] ?? 0}
-                            min={0}
-                            max={a.maxQuantity}
-                            onChange={(v) => setAddonQty((prev) => ({ ...prev, [a.id]: v }))}
-                          />
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-              {mobileTotal}
-              <Button
-                size="lg"
-                className="w-full md:w-auto"
-                disabled={!ready || !q?.ok || quote.loading}
-                onClick={() => {
-                  setFormError(null);
-                  setStep(2);
-                }}
-              >
-                {t("booking.toGuestInfo")}
-              </Button>
-            </div>
-          ) : null}
-
-          {step === 2 ? (
-            <div className="space-y-8">
-              {props.demo ? <p className="border border-amber/40 px-4 py-3 text-xs leading-6 text-amber">{t("booking.demoDataNote")}</p> : null}
-              <p className="border-l border-amber/60 pl-4 text-xs leading-6 text-mist">{t("booking.registryNote")}</p>
-              {guests.map((g, i) => (
-                <GuestForm
-                  key={i}
-                  index={i}
-                  value={g}
-                  onChange={(patch) => {
-                    setGuests((prev) => prev.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-                    // 入力したフィールドのエラー表示を解除
-                    setFieldErrors((prev) => {
-                      if (!prev[i]) return prev;
-                      const next = { ...prev[i] };
-                      for (const k of Object.keys(patch) as (keyof GuestFormState)[]) delete next[k];
-                      if ("sameAddress" in patch) delete next.address;
-                      if ("nationality" in patch || "hasJapaneseAddress" in patch) {
-                        delete next.passportNumber;
-                        delete next.passportUploadToken;
-                      }
-                      return { ...prev, [i]: next };
-                    });
-                  }}
-                  countries={countries}
-                  uploadEnabled={props.uploadEnabled}
-                  quoteToken={q?.quoteToken ?? null}
-                  errors={fieldErrors[i] ?? {}}
-                />
-              ))}
-              <Field label={t("booking.specialRequests")} htmlFor="requests">
-                <Textarea
-                  id="requests"
-                  value={specialRequests}
-                  onChange={(e) => setSpecialRequests(e.target.value)}
-                  placeholder={t("booking.specialRequestsPlaceholder")}
-                  maxLength={2000}
-                />
-              </Field>
-              <div className="space-y-4 border border-line p-5 md:p-6">
-                <details className="group">
-                  <summary className="cursor-pointer text-xs tracking-[0.18em] text-mist hover:text-paper">{t("booking.cancelPolicyTitle")}</summary>
-                  <ul className="mt-3 space-y-1 text-xs leading-6 text-fog">
-                    {props.policyLines.map((l) => (
-                      <li key={l}>{l}</li>
-                    ))}
-                  </ul>
-                </details>
-                <details className="group">
-                  <summary className="cursor-pointer text-xs tracking-[0.18em] text-mist hover:text-paper">{t("booking.houseRulesTitle")}</summary>
-                  <ul className="mt-3 space-y-1 text-xs leading-6 text-fog">
-                    {props.houseRules.map((l) => (
-                      <li key={l}>{l}</li>
-                    ))}
-                  </ul>
-                </details>
-                <Checkbox
-                  checked={agree}
-                  onChange={(e) => setAgree(e.target.checked)}
-                  label={
-                    <>
-                      {t("booking.agreeTerms")}（
-                      <Link href="/legal/terms" target="_blank" className="text-amber underline-offset-4 hover:underline">
-                        {t("booking.termsLink")}
-                      </Link>{" "}
-                      /{" "}
-                      <Link href="/legal/privacy" target="_blank" className="text-amber underline-offset-4 hover:underline">
-                        {t("booking.privacyLink")}
-                      </Link>
-                      ）
-                    </>
-                  }
-                />
-              </div>
-              {formError ? (
-                <p className="text-sm text-danger" role="alert">
-                  {formError}
-                </p>
-              ) : null}
-              {mobileTotal}
-              <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <Button variant="ghost" onClick={() => setStep(1)}>
-                  ← {t("common.back")}
-                </Button>
-                <Button size="lg" onClick={submitCheckout} disabled={submitting || props.payment.mode === "unavailable"}>
-                  {submitting ? t("common.loading") : t("booking.toPayment")}
-                </Button>
-              </div>
-              {props.payment.mode === "unavailable" ? <p className="text-sm text-danger">{t("errors.payments_unavailable")}</p> : null}
-            </div>
-          ) : null}
-
-          {step === 3 && checkout ? (
-            <div className="space-y-8">
-              {expired ? (
-                <div className="border border-danger/40 p-6">
-                  <p className="text-sm text-danger">{t("booking.holdExpired")}</p>
-                  <Button variant="outline" className="mt-6" onClick={backToDetails}>
-                    {t("booking.restart")}
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <HoldTimer expiresAt={checkout.holdExpiresAt} label={t("booking.holdTimer")} onExpire={onExpire} />
-                  {checkout.liveVerified ? (
-                    <p className="flex items-center gap-2 text-xs text-success">
-                      <ShieldCheck className="h-4 w-4" strokeWidth={1.5} /> {t("booking.liveVerified")}
-                    </p>
-                  ) : null}
-                  <div className="border border-line bg-ink-900 p-5 md:p-8">
-                    {checkout.paymentMode === "stripe" && checkout.clientSecret && props.payment.publishableKey ? (
-                      <StripePayment
-                        publishableKey={props.payment.publishableKey}
-                        clientSecret={checkout.clientSecret}
-                        locale={locale}
-                        amountLabel={formatJPY(checkout.breakdown.grandTotal, locale)}
-                        returnUrl={`${window.location.origin}${localePrefix(locale)}${completeUrl(checkout)}`}
-                        onSucceeded={onStripeSucceeded}
+                </section>
+                <div className="grid gap-14 md:grid-cols-2 md:gap-10">
+                  <section aria-labelledby="book-guests">
+                    <h2 id="book-guests" className="h-sub">
+                      {t("booking.guestsTitle")}
+                    </h2>
+                    <div className="mt-5 divide-y divide-rule border-y border-rule">
+                      <Stepper
+                        label={t("common.adults")}
+                        value={stay.adults}
+                        min={1}
+                        max={props.maxGuests - stay.children}
+                        onChange={(v) => setStay((s) => ({ ...s, adults: v }))}
                       />
-                    ) : (
-                      <div>
-                        <p className="font-caps text-xs tracking-[0.3em] text-amber">{t("booking.demoPaymentTitle")}</p>
-                        <p className="mt-4 text-sm leading-7 text-mist">{t("booking.demoPaymentBody")}</p>
-                        <div className="mt-6 grid gap-3 border border-dashed border-line-strong p-4 text-sm text-fog sm:grid-cols-3">
-                          <span className="tabular-nums">4242 4242 4242 4242</span>
-                          <span className="tabular-nums">12 / 34</span>
-                          <span className="tabular-nums">CVC 123</span>
-                        </div>
-                        <Button size="lg" className="mt-8 w-full" onClick={onDemoPay} disabled={paying}>
-                          {paying ? t("booking.paying") : t("booking.demoPay")}
-                        </Button>
-                      </div>
-                    )}
-                    {checkout.paymentMode === "stripe" ? (
-                      <p className="mt-6 flex items-start gap-2 text-xs leading-5 text-fog">
-                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.5} />
-                        {t("booking.securePayment")}
-                      </p>
-                    ) : null}
-                  </div>
-                  {formError ? <p className="text-sm text-danger">{formError}</p> : null}
-                  <Button variant="ghost" onClick={backToDetails} disabled={paying}>
-                    ← {t("booking.editDetails")}
-                  </Button>
-                </>
-              )}
-            </div>
-          ) : null}
-        </div>
-
-        <aside className="lg:sticky lg:top-28 lg:self-start">
-          <div className="border border-line bg-ink-900">
-            {props.image ? (
-              <div className="relative aspect-[16/9]">
-                <Image src={props.image.url} alt={props.image.alt} fill sizes="380px" className="object-cover" />
+                      <Stepper
+                        label={t("common.children")}
+                        hint={t("common.childrenHint")}
+                        value={stay.children}
+                        min={0}
+                        max={props.maxGuests - stay.adults}
+                        onChange={(v) => setStay((s) => ({ ...s, children: v }))}
+                      />
+                    </div>
+                    <p className="label mt-3">{t("reserve.guestLimit", { count: props.maxGuests })}</p>
+                  </section>
+                  <fieldset>
+                    <legend className="h-sub">{t("booking.purpose")}</legend>
+                    <div className="mt-5 border-t border-rule">
+                      {(["stay", "studio", "showroom"] as const).map((p) => (
+                        <label
+                          key={p}
+                          className="flex min-h-14 cursor-pointer items-center gap-4 border-b border-rule text-base text-soft transition-colors hover:text-fg has-checked:text-fg"
+                        >
+                          <input
+                            type="radio"
+                            name="purpose"
+                            value={p}
+                            checked={stay.purpose === p}
+                            onChange={() => setStay((s) => ({ ...s, purpose: p }))}
+                            className="peer sr-only"
+                          />
+                          <span
+                            aria-hidden
+                            className="flex h-5 w-5 shrink-0 rotate-45 scale-[0.72] items-center justify-center border border-rule-strong peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent"
+                          />
+                          {t(`booking.purpose_${p}`)}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </div>
+                <section aria-labelledby="book-addons">
+                  <h2 id="book-addons" className="h-sub">
+                    {t("booking.addons")}
+                  </h2>
+                  {availableAddons.length === 0 ? (
+                    <p className="body mt-4">{t("booking.addonsNone")}</p>
+                  ) : (
+                    <ul className="mt-5 divide-y divide-rule border-y border-rule">
+                      {availableAddons.map((a) => (
+                        <li key={a.id} className="flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+                          <div className="min-w-0">
+                            <p className="text-base text-fg">{a.name}</p>
+                            {a.description ? <p className="mt-1 text-[0.95rem] leading-6 text-soft">{a.description}</p> : null}
+                            <p className="mt-2 text-[0.95rem] text-soft">
+                              <span className="price text-fg">{formatJPY(a.price, locale)}</span> {unitOf(a)}
+                            </p>
+                          </div>
+                          <div className="shrink-0 sm:w-56">
+                            <Stepper
+                              label={t("booking.quantity")}
+                              value={addonQty[a.id] ?? 0}
+                              min={0}
+                              max={a.maxQuantity}
+                              onChange={(v) => setAddonQty((prev) => ({ ...prev, [a.id]: v }))}
+                            />
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                {mobileTotal}
+                <Button
+                  size="lg"
+                  className="w-full md:w-auto"
+                  disabled={!ready || !q?.ok || quote.loading}
+                  onClick={() => {
+                    setFormError(null);
+                    setStep(2);
+                  }}
+                >
+                  {t("booking.toGuestInfo")}
+                </Button>
               </div>
             ) : null}
-            <div className="p-6">
-              <p className="eyebrow">{props.location}</p>
-              <p className="mt-2 font-caps text-xl tracking-[0.2em]">{props.propertyName}</p>
-              <dl className="mt-5 grid grid-cols-2 gap-4 border-y border-line py-4 text-sm">
-                <div>
-                  <dt className="text-[0.65rem] uppercase tracking-[0.2em] text-fog">{t("common.checkIn")}</dt>
-                  <dd className="mt-1 text-paper">{stay.checkIn ? formatShortDate(stay.checkIn, locale) : "—"}</dd>
+
+            {step === 2 ? (
+              <div ref={detailsRef} className="space-y-12">
+                <div className="space-y-4">
+                  {props.demo ? (
+                    <p className="border border-accent px-5 py-4 text-[0.95rem] leading-7 text-accent">{t("booking.demoDataNote")}</p>
+                  ) : null}
+                  <p className="body max-w-[44em]">{t("booking.registryNote")}</p>
                 </div>
-                <div>
-                  <dt className="text-[0.65rem] uppercase tracking-[0.2em] text-fog">{t("common.checkOut")}</dt>
-                  <dd className="mt-1 text-paper">{stay.checkOut ? formatShortDate(stay.checkOut, locale) : "—"}</dd>
+                {guests.map((g, i) => (
+                  <GuestForm
+                    key={i}
+                    index={i}
+                    value={g}
+                    onChange={(patch) => {
+                      setGuests((prev) => prev.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+                      // 入力したフィールドのエラー表示を解除
+                      setFieldErrors((prev) => {
+                        if (!prev[i]) return prev;
+                        const next = { ...prev[i] };
+                        for (const k of Object.keys(patch) as (keyof GuestFormState)[]) delete next[k];
+                        if ("sameAddress" in patch) delete next.address;
+                        if ("nationality" in patch || "hasJapaneseAddress" in patch) {
+                          delete next.passportNumber;
+                          delete next.passportUploadToken;
+                        }
+                        return { ...prev, [i]: next };
+                      });
+                    }}
+                    countries={countries}
+                    uploadEnabled={props.uploadEnabled}
+                    quoteToken={q?.quoteToken ?? null}
+                    errors={fieldErrors[i] ?? {}}
+                  />
+                ))}
+                <Field label={t("booking.specialRequests")} htmlFor="requests" hint={t("booking.specialRequestsPlaceholder")}>
+                  <Textarea id="requests" value={specialRequests} onChange={(e) => setSpecialRequests(e.target.value)} maxLength={2000} />
+                </Field>
+                <div className="border-t border-rule">
+                  <Terms title={t("booking.cancelPolicyTitle")} lines={props.policyLines} />
+                  <Terms title={t("booking.houseRulesTitle")} lines={props.houseRules} />
+                  <div className="pt-6">
+                    <Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} label={t("booking.agreeTerms")} />
+                    <p className="ml-8 mt-1 flex flex-wrap gap-x-5 gap-y-1 text-[0.95rem]">
+                      <Link href="/legal/terms" target="_blank" className="text-link">
+                        {t("booking.termsLink")}
+                      </Link>
+                      <Link href="/legal/privacy" target="_blank" className="text-link">
+                        {t("booking.privacyLink")}
+                      </Link>
+                    </p>
+                  </div>
                 </div>
-                <div className="col-span-2 text-mist">
-                  {ready ? t("common.nights", { count: nightsBetween(stay.checkIn!, stay.checkOut!) }) + " · " : ""}
-                  {t("common.guestsCount", { count: totalGuests })} · {t(`booking.purpose_${stay.purpose}`)}
-                </div>
-              </dl>
-              <div className={cn("mt-5 transition-opacity", quote.loading && step !== 3 && "opacity-50")}>
-                {!ready ? (
-                  <p className="text-sm text-fog">{t("villa.selectDatesHint")}</p>
-                ) : quoteError && step !== 3 ? (
-                  <p className="text-sm text-danger" role="alert">
-                    {t(`errors.${quoteError[0]}`, quoteError[1])}
+                {formError ? (
+                  <p className="text-base text-alert" role="alert">
+                    {formError}
                   </p>
-                ) : breakdown ? (
-                  <PriceSummary breakdown={breakdown} locale={locale} savings={step === 3 ? undefined : q?.directSavings} />
+                ) : null}
+                {mobileTotal}
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <Button variant="ghost" onClick={() => setStep(1)}>
+                    {t("common.back")}
+                  </Button>
+                  <Button size="lg" onClick={submitCheckout} disabled={submitting || props.payment.mode === "unavailable"}>
+                    {submitting ? t("common.loading") : t("booking.toPayment")}
+                  </Button>
+                </div>
+                {props.payment.mode === "unavailable" ? <p className="text-base text-alert">{t("errors.payments_unavailable")}</p> : null}
+              </div>
+            ) : null}
+
+            {step === 3 && checkout ? (
+              <div className="space-y-8">
+                {expired ? (
+                  <div className="border border-alert p-6 md:p-8">
+                    <p className="text-base leading-7 text-fg" role="alert">
+                      {t("booking.holdExpired")}
+                    </p>
+                    <Button variant="outline" className="mt-6" onClick={backToDetails}>
+                      {t("booking.restart")}
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <HoldTimer expiresAt={checkout.holdExpiresAt} label={t("booking.holdTimer")} onExpire={onExpire} />
+                    <div className="border border-rule bg-surface p-5 md:p-9">
+                      {checkout.paymentMode === "stripe" && checkout.clientSecret && props.payment.publishableKey ? (
+                        <StripePayment
+                          publishableKey={props.payment.publishableKey}
+                          clientSecret={checkout.clientSecret}
+                          locale={locale}
+                          amountLabel={formatJPY(checkout.breakdown.grandTotal, locale)}
+                          returnUrl={`${window.location.origin}${localePrefix(locale)}${completeUrl(checkout)}`}
+                          onSucceeded={onStripeSucceeded}
+                        />
+                      ) : (
+                        <div>
+                          <h2 className="h-sub">{t("booking.demoPaymentTitle")}</h2>
+                          <p className="body mt-3">{t("booking.demoPaymentBody")}</p>
+                          <Button size="lg" className="mt-8 w-full" onClick={onDemoPay} disabled={paying}>
+                            {paying ? t("booking.paying") : t("booking.demoPay")}
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {checkout.liveVerified || checkout.paymentMode === "stripe" ? (
+                      <ul className="space-y-2 text-[0.95rem] leading-7 text-soft">
+                        {checkout.liveVerified ? <Assurance>{t("booking.liveVerified")}</Assurance> : null}
+                        {checkout.paymentMode === "stripe" ? <Assurance>{t("booking.securePayment")}</Assurance> : null}
+                      </ul>
+                    ) : null}
+                    {formError ? (
+                      <p className="text-base text-alert" role="alert">
+                        {formError}
+                      </p>
+                    ) : null}
+                    <Button variant="ghost" className="px-0" onClick={backToDetails} disabled={paying}>
+                      {t("booking.editDetails")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          <aside className="lg:sticky lg:top-[calc(var(--banner-h,0px)+6.5rem)] lg:self-start">
+            <div className="border border-rule bg-surface">
+              {props.image ? (
+                <div className="relative aspect-[16/9]">
+                  <Image src={props.image.url} alt={props.image.alt} fill sizes="(min-width: 1024px) 25rem, 100vw" className="object-cover" />
+                </div>
+              ) : null}
+              <div className="p-6 md:p-7">
+                <p className="font-caps text-xl tracking-[0.1em] text-gold">{props.propertyName}</p>
+                <p className="label mt-1">{props.location}</p>
+                <dl className="mt-6 grid grid-cols-2 border border-rule">
+                  <div className="border-r border-rule px-4 py-3">
+                    <dt className="label">{t("common.checkIn")}</dt>
+                    <dd className="text-base text-fg">{stay.checkIn ? formatShortDate(stay.checkIn, locale) : t("reserve.noDate")}</dd>
+                  </div>
+                  <div className="px-4 py-3">
+                    <dt className="label">{t("common.checkOut")}</dt>
+                    <dd className="text-base text-fg">{stay.checkOut ? formatShortDate(stay.checkOut, locale) : t("reserve.noDate")}</dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-[0.95rem] leading-7 text-soft">
+                  {[
+                    ready ? t("common.nights", { count: nightsBetween(stay.checkIn!, stay.checkOut!) }) : null,
+                    t("common.guestsCount", { count: totalGuests }),
+                    stay.purpose === "stay" ? null : t(`booking.purpose_${stay.purpose}`),
+                  ]
+                    .filter(Boolean)
+                    .join(locale === "ja" ? "・" : ", ")}
+                </p>
+                <div className={cn("mt-4 border-t border-rule pt-4 transition-opacity", quote.loading && step !== 3 && "opacity-50")}>
+                  {!ready ? (
+                    <p className="text-[0.95rem] leading-7 text-soft">{t("booking.chooseDatesHint")}</p>
+                  ) : quoteError && step !== 3 ? (
+                    <p className="text-base text-alert" role="alert">
+                      {t(`errors.${quoteError[0]}`, quoteError[1])}
+                    </p>
+                  ) : breakdown ? (
+                    <PriceSummary breakdown={breakdown} locale={locale} savings={step === 3 ? undefined : q?.directSavings} />
+                  ) : null}
+                </div>
+                {step === 1 && formError ? (
+                  <p className="mt-4 text-base text-alert" role="alert">
+                    {formError}
+                  </p>
                 ) : null}
               </div>
-              {step === 1 && formError ? <p className="mt-4 text-sm text-danger">{formError}</p> : null}
             </div>
-          </div>
-        </aside>
+          </aside>
+        </div>
       </div>
-    </div>
+    </main>
+  );
+}
+
+/** 同意の前に読める規定・ルール */
+function Terms({ title, lines }: { title: string; lines: string[] }) {
+  return (
+    <details className="group border-b border-rule">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-4 text-base text-fg [&::-webkit-details-marker]:hidden">
+        {title}
+        <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0 text-accent transition-transform duration-300 group-open:rotate-45" aria-hidden>
+          <path d="M8 1.5v13M1.5 8h13" stroke="currentColor" strokeWidth="1.4" />
+        </svg>
+      </summary>
+      <ul className="space-y-2 pb-6 pr-10 text-[0.95rem] leading-7 text-soft">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Assurance({ children }: { children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-3">
+      <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-accent" strokeWidth={1.5} aria-hidden />
+      {children}
+    </li>
   );
 }

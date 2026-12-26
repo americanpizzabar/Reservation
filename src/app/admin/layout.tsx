@@ -3,7 +3,7 @@ import { fontVariables } from "@/app/fonts";
 import "../globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "管理画面 | LUMINA", template: "%s | LUMINA 管理画面" },
+  title: { default: "管理画面 | LUMINA FUJI", template: "%s | LUMINA FUJI 管理画面" },
   robots: { index: false, follow: false },
 };
 

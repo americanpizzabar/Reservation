@@ -57,6 +57,12 @@ export const properties = sqliteTable("properties", {
 
   // 運営主体・インボイス
   entityName: text("entity_name").notNull(),
+  entityNameEn: text("entity_name_en"),
+  /** 事業者の所在地・電話番号・責任者（特定商取引法に基づく表記と領収書に使う。未入力なら「請求時に開示」） */
+  entityAddress: text("entity_address"),
+  entityAddressEn: text("entity_address_en"),
+  entityPhone: text("entity_phone"),
+  entityRepresentative: text("entity_representative"),
   entityType: text("entity_type", { enum: ["individual", "corporation"] }).notNull().default("individual"),
   invoiceRegistrationNumber: text("invoice_registration_number"),
   issueQualifiedInvoice: integer("issue_qualified_invoice", { mode: "boolean" }).notNull().default(false),
@@ -65,8 +71,10 @@ export const properties = sqliteTable("properties", {
   licenseType: text("license_type", { enum: LICENSE_TYPES }).notNull().default("minpaku"),
   licenseNumber: text("license_number"),
 
+  /** 番地までの住所。公開ページには出さず、予約確定後のページと確認用にだけ使う */
   address: text("address").notNull(),
   addressEn: text("address_en"),
+  /** 公開ページの地図の中心（おおよその位置） */
   latitude: real("latitude"),
   longitude: real("longitude"),
   maxGuests: integer("max_guests").notNull(),

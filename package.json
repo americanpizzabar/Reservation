@@ -2,7 +2,7 @@
   "name": "lumina-reservation",
   "version": "1.0.0",
   "private": true,
-  "description": "LUMINA 自社直接予約プラットフォーム (Next.js + Turso + Stripe)",
+  "description": "LUMINA FUJI 公式予約サイト (Next.js + Turso + Stripe)",
   "engines": {
     "node": ">=20.9.0"
   },

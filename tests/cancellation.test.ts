@@ -3,7 +3,9 @@ import {
   calculateRefund,
   DEFAULT_CANCELLATION_POLICY,
   describePolicy,
+  fullRefundDays,
   normalizePolicy,
+  policyTable,
   refundPercentFor,
   type RefundableBooking,
 } from "@/lib/cancellation";
@@ -73,14 +75,51 @@ describe("normalizePolicy / describePolicy", () => {
   });
   it("describes the default policy in Japanese and English", () => {
     expect(describePolicy(DEFAULT_CANCELLATION_POLICY, "ja")).toEqual([
-      "チェックイン30日前まで：宿泊料金の100%を返金",
+      "チェックイン30日前まで：宿泊料金を全額返金",
       "チェックイン29〜14日前：宿泊料金の50%を返金",
-      "チェックイン13日前〜当日：宿泊料金の0%を返金",
+      "チェックイン13日前〜当日：返金なし",
       "清掃費・宿泊税等はキャンセル時に全額返金",
     ]);
-    expect(describePolicy(DEFAULT_CANCELLATION_POLICY, "en")[0]).toBe("Up to 30 days before check-in: 100% refund of the stay");
+    expect(describePolicy(DEFAULT_CANCELLATION_POLICY, "en")[0]).toBe("Up to 30 days before check-in: full refund of the stay");
     expect(describePolicy({ ...DEFAULT_CANCELLATION_POLICY, refundLodgingTax: false }, "ja").at(-1)).toBe(
       "清掃費はキャンセル時に全額返金（宿泊税等は返金率を適用）",
     );
+  });
+});
+
+describe("fullRefundDays", () => {
+  it("returns the last day a guest can cancel for a full refund", () => {
+    expect(fullRefundDays(DEFAULT_CANCELLATION_POLICY)).toBe(30);
+    expect(fullRefundDays({ rules: [{ daysBefore: 30, refundPercent: 100 }, { daysBefore: 7, refundPercent: 100 }, { daysBefore: 0, refundPercent: 0 }] })).toBe(7);
+  });
+  it("is null when no rule refunds in full", () => {
+    expect(fullRefundDays({ rules: [{ daysBefore: 14, refundPercent: 50 }] })).toBeNull();
+    expect(fullRefundDays({ rules: [] })).toBeNull();
+  });
+});
+
+describe("policyTable", () => {
+  it("lists every period in both languages", () => {
+    expect(policyTable(DEFAULT_CANCELLATION_POLICY, "en").rows).toEqual([
+      { range: "Up to 30 days before check-in", refundPercent: 100 },
+      { range: "14 to 29 days before check-in", refundPercent: 50 },
+      { range: "Less than 14 days before check-in", refundPercent: 0 },
+    ]);
+    expect(policyTable(DEFAULT_CANCELLATION_POLICY, "ja").rows.map((r) => r.range)).toEqual([
+      "チェックイン30日前まで",
+      "チェックイン29〜14日前",
+      "チェックイン13日前〜当日",
+    ]);
+  });
+  it("adds a no-refund row when the last rule ends before check-in day, matching refundPercentFor", () => {
+    const policy = { rules: [{ daysBefore: 7, refundPercent: 100 }], refundCleaningFee: true, refundLodgingTax: true };
+    expect(policyTable(policy, "en").rows).toEqual([
+      { range: "Up to 7 days before check-in", refundPercent: 100 },
+      { range: "Less than 7 days before check-in", refundPercent: 0 },
+    ]);
+    expect(refundPercentFor(policy, 6)).toBe(0);
+  });
+  it("handles a policy that refunds up to the day of check-in", () => {
+    expect(policyTable({ rules: [{ daysBefore: 0, refundPercent: 100 }] }, "en").rows).toEqual([{ range: "Up to the day of check-in", refundPercent: 100 }]);
   });
 });

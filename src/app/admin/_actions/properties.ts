@@ -64,6 +64,11 @@ const propertySchema = z.object({
   locationJa: optText(120),
   locationEn: optText(120),
   entityName: z.string().trim().min(1, "運営事業者名は必須です").max(120),
+  entityNameEn: optText(120),
+  entityAddress: optText(300),
+  entityAddressEn: optText(300),
+  entityPhone: optText(40),
+  entityRepresentative: optText(120),
   entityType: z.enum(["individual", "corporation"]),
   invoiceRegistrationNumber: z
     .string()
@@ -137,6 +142,11 @@ const FIELD_LABEL: Record<string, string> = {
   locationJa: "エリア表示（日本語）",
   locationEn: "エリア表示（英語）",
   entityName: "運営事業者名",
+  entityNameEn: "運営事業者名（英語）",
+  entityAddress: "事業者の所在地",
+  entityAddressEn: "事業者の所在地（英語）",
+  entityPhone: "事業者の電話番号",
+  entityRepresentative: "運営責任者",
   entityType: "運営主体",
   invoiceRegistrationNumber: "適格請求書発行事業者登録番号",
   licenseType: "許認可の種類",

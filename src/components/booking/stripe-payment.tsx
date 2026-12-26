@@ -35,17 +35,17 @@ export function StripePayment(props: Props) {
             colorPrimary: "#d4a373",
             colorBackground: "#141414",
             colorText: "#f5f5f5",
-            colorTextSecondary: "#a1a1aa",
-            colorDanger: "#f08c8c",
+            colorTextSecondary: "#c3c3c8",
+            colorDanger: "#f09a9a",
             fontFamily: "Inter, 'Noto Sans JP', system-ui, sans-serif",
             borderRadius: "0px",
             spacingUnit: "5px",
           },
           rules: {
-            ".Input": { border: "1px solid rgba(255,255,255,0.12)", boxShadow: "none" },
-            ".Input:focus": { border: "1px solid rgba(212,163,115,0.7)", boxShadow: "none" },
-            ".Tab": { border: "1px solid rgba(255,255,255,0.12)" },
-            ".Label": { letterSpacing: "0.08em", color: "#a1a1aa" },
+            ".Input": { border: "1px solid rgba(255,255,255,0.3)", boxShadow: "none" },
+            ".Input:focus": { border: "1px solid #d4a373", boxShadow: "none" },
+            ".Tab": { border: "1px solid rgba(255,255,255,0.3)" },
+            ".Label": { color: "#c3c3c8" },
           },
         },
       }}
@@ -89,7 +89,7 @@ function PaymentForm({ amountLabel, returnUrl, onSucceeded }: Props) {
     <form onSubmit={onSubmit}>
       <PaymentElement options={{ layout: { type: "tabs", defaultCollapsed: false }, wallets: { applePay: "auto", googlePay: "auto" } }} />
       {message ? (
-        <p className="mt-4 text-sm text-danger" role="alert">
+        <p className="mt-4 text-base text-alert" role="alert">
           {message}
         </p>
       ) : null}

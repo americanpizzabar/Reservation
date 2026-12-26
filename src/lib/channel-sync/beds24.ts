@@ -114,7 +114,7 @@ export class Beds24Adapter implements ChannelSyncAdapter {
           email: b.guestEmail,
           phone: b.guestPhone ?? undefined,
           price: b.grandTotal,
-          referer: "Direct (LUMINA)",
+          referer: "Direct (LUMINA FUJI)",
           apiReference: b.bookingCode,
         },
       ]),
