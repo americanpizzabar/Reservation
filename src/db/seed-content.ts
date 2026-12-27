@@ -100,7 +100,7 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       beds: 5,
       bathrooms: 2,
       checkInTime: "15:00",
-      checkOutTime: "11:00",
+      checkOutTime: "10:00",
       baseCleaningFee: 22000,
       directRateMultiplier: 0.95,
       fallbackWeekdayPrice: 58000,

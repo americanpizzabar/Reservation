@@ -10,7 +10,7 @@ const JAPANESE = /[ぁ-んァ-ヶ一-龠〜]/;
 const property = {
   name: "LUMINA FUJI",
   checkInTime: "15:00",
-  checkOutTime: "11:00",
+  checkOutTime: "10:00",
   licenseType: "minpaku",
   licenseNumber: "M190059704",
 } as Property;

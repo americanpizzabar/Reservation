@@ -90,5 +90,13 @@ export const bundledMigrations: BundledMigration[] = [
       "\nALTER TABLE `bookings` ADD `client_key` text;",
       "\nALTER TABLE `daily_inventory_rates` ADD `price_synced_at` integer;"
     ]
+  },
+  {
+    "tag": "0005_check_out_10",
+    "folderMillis": 1798343361973,
+    "hash": "e026511148cd67c1bb9540241c2b4d016729b4a4ed7e12710b822e8fd113cb7f",
+    "sql": [
+      "-- LUMINA FUJI のチェックアウトを 11:00 から 10:00 に変更（管理画面で別の時刻にしてある場合は変えない）\nUPDATE `properties` SET `check_out_time` = '10:00', `updated_at` = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE `slug` = 'lumina-fuji' AND `check_out_time` = '11:00';\n"
+    ]
   }
 ];
