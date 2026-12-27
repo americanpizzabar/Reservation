@@ -14,7 +14,7 @@ import { moveSiteBlocks } from "@/lib/beds24/sync";
 import { cancelInChannel, registerInChannel } from "@/lib/booking/channel";
 import { syncProperty, writeSyncLog } from "@/lib/channel-sync/service";
 import { ChannelSyncError } from "@/lib/channel-sync/types";
-import { refreshPublicPages } from "@/lib/public-pages";
+import { publishChanges } from "@/lib/public-pages";
 
 async function audit(propertyId: string | null, message: string, email: string) {
   await writeSyncLog({ propertyId, provider: "admin", syncType: "audit", status: "success", message: `${message}（${email}）` });
@@ -59,7 +59,7 @@ export async function connectBeds24Action(_prev: ActionResult, formData: FormDat
   }
   // 接続し直したときは、選んである部屋を取り込めるかまで確かめる
   const { rates } = await syncProperty(property);
-  refreshPublicPages();
+  publishChanges();
   refresh();
   return rates.ok ? ok(`Beds24 に接続し直しました（${rates.message}）`) : fail(`接続し直しましたが、選んである部屋を取り込めませんでした：${rates.message}`);
 }
@@ -90,7 +90,7 @@ export async function saveBeds24RoomAction(_prev: ActionResult, formData: FormDa
   if (linked && linked.id !== propertyId) return fail(`「${linked.name}」が Beds24 と連携中です。先に連携を解除してください`);
   try {
     const result = await saveRoomSettings(property, input);
-    refreshPublicPages();
+    publishChanges();
     refresh();
     if (!result.ok) return fail(`取り込めなかったため、設定を元に戻しました：${result.message}`);
     await audit(propertyId, `Beds24 の設定を保存: 部屋 ${input.roomId} / 料金 ${input.priceColumn || "サイトの設定"} / 最低泊数の反映 ${input.applyMinStay ? "する" : "しない"}`, session.user.email);
@@ -120,7 +120,7 @@ export async function syncBeds24Action(_prev: ActionResult): Promise<ActionResul
   if (!property) return fail("先に部屋を選んでください");
   try {
     const { rates } = await syncProperty(property);
-    refreshPublicPages();
+    publishChanges();
     refresh();
     return rates.ok ? ok(rates.message) : fail(rates.message);
   } catch (error) {
@@ -134,7 +134,7 @@ export async function disconnectBeds24Action(_prev: ActionResult): Promise<Actio
     const result = await disconnectBeds24();
     if (!result.ok) return fail(result.message);
     await audit(null, "Beds24 との連携を解除", session.user.email);
-    refreshPublicPages();
+    publishChanges();
     refresh();
     return ok(`${result.message}。閉じていた日は「オーナーブロック」として残しています`);
   } catch (error) {
@@ -150,7 +150,7 @@ export async function moveSiteBlocksAction(_prev: ActionResult): Promise<ActionR
   try {
     const { moved, cleared } = await moveSiteBlocks(property);
     await audit(property.id, `サイトだけで閉じていた日を Beds24 に移動: 休止 ${moved}日 / 予約済み・休止済み ${cleared}日`, session.user.email);
-    refreshPublicPages();
+    publishChanges();
     refresh();
     return ok(`${moved}日を Beds24 の休止日にしました${cleared ? `（Beds24 ですでに埋まっている ${cleared}日は、そのままです）` : ""}`);
   } catch (error) {
@@ -180,7 +180,7 @@ export async function retryChannelCancelAction(_prev: ActionResult, formData: Fo
   await requireAdmin();
   try {
     const done = await cancelInChannel(bookingIdOf(formData));
-    refreshPublicPages();
+    publishChanges();
     refresh();
     return done ? ok("Beds24 の予約を取り消しました") : fail("取り消せませんでした。同期モニターで内容を確認してください");
   } catch (error) {

@@ -13,7 +13,7 @@ import { writeSyncLog } from "@/lib/channel-sync/service";
 import { ChannelSyncError } from "@/lib/channel-sync/types";
 import { diffDays, eachDay, isISODate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
-import { refreshPublicPages } from "@/lib/public-pages";
+import { publishChanges } from "@/lib/public-pages";
 
 const schema = z.object({
   propertyId: z.string().min(1).max(64),
@@ -107,7 +107,7 @@ export async function updateCalendarAction(_prev: ActionResult, formData: FormDa
     status: "success",
     message: `${label}: ${property.name} ${from}〜${to}${detail ? ` ${detail}` : ""}（${session.user.email}）`,
   });
-  refreshPublicPages();
+  publishChanges();
   refresh();
   const period = `${from === to ? from : `${from} 〜 ${to}`}（${days.length}日）`;
   if (viaBeds24) return ok(op === "block" ? `${period}を休止日にし、Beds24 に反映しました` : `${period}の休止を解除し、Beds24 に反映しました`);

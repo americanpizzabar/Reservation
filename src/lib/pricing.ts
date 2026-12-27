@@ -8,6 +8,7 @@
  */
 import { diffDays, eachNight, firstCheckIn, isISODate, type ISODate } from "./dates";
 import { isPeakNight } from "./holidays";
+import { stayTimeChoices, stayTimeName, type StayTimeKind, type StayTimes } from "./stay-times";
 
 /** 消費税10%（円未満は切り捨て）。小数の誤差で1円ずれないよう、整数の割り算で求める */
 export const taxOn = (net: number): number => Math.floor(net / 10);
@@ -45,12 +46,15 @@ export type AddonDefinition = {
   nameJa: string;
   nameEn: string;
   price: number;
-  pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit";
+  pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit" | "per_hour";
   maxQuantity: number;
   isActive: boolean;
+  kind?: "extra" | StayTimeKind;
+  maxMinutes?: number | null;
 };
 
-export type AddonSelection = { addonId: string; quantity: number };
+/** minutes：アーリーチェックイン・レイトチェックアウトで、通常の時刻から動かす幅 */
+export type AddonSelection = { addonId: string; quantity: number; minutes?: number };
 
 export type PricedAddon = {
   addonId: string;
@@ -60,6 +64,8 @@ export type PricedAddon = {
   unitPrice: number;
   quantity: number;
   total: number;
+  kind?: StayTimeKind;
+  time?: string;
 };
 
 export type PriceBreakdown = {
@@ -127,7 +133,7 @@ export function effectiveCleaningFee(settings: PricingSettings): number {
 export function priceAddons(
   definitions: AddonDefinition[],
   selections: AddonSelection[],
-  context: { nights: number; guests: number },
+  context: { nights: number; guests: number; times?: StayTimes },
 ): PricedAddon[] {
   const byId = new Map(definitions.map((d) => [d.id, d]));
   // 同じオプションが分けて送られてきても、合わせた数で上限を確かめる
@@ -137,6 +143,24 @@ export function priceAddons(
   for (const [addonId, count] of wanted) {
     const def = byId.get(addonId);
     if (!def || !def.isActive) continue;
+    if (def.kind && def.kind !== "extra") {
+      // いまの設定で選べる時刻だけを受け付ける
+      const minutes = selections.find((s) => s.addonId === addonId)?.minutes;
+      const offer = { kind: def.kind, maxMinutes: def.maxMinutes ?? 0, price: def.price, pricingType: def.pricingType };
+      const choice = context.times && stayTimeChoices(offer, context.times).find((c) => c.minutes === minutes);
+      if (!choice) continue;
+      result.push({
+        addonId: def.id,
+        ...stayTimeName(def.kind, choice.time),
+        pricingType: def.pricingType,
+        unitPrice: choice.price,
+        quantity: 1,
+        total: choice.price,
+        kind: def.kind,
+        time: choice.time,
+      });
+      continue;
+    }
     const quantity = Math.max(1, Math.min(def.maxQuantity, count));
     let total: number;
     switch (def.pricingType) {
@@ -173,6 +197,8 @@ export function computeBreakdown(input: {
   rows: Map<ISODate, NightRateInput> | NightRateInput[];
   addonDefinitions?: AddonDefinition[];
   addonSelections?: AddonSelection[];
+  /** 通常のチェックイン・チェックアウト時刻（アーリーチェックインなどの時刻を求めるため） */
+  times?: StayTimes;
 }): PriceBreakdown {
   const { settings, checkIn, checkOut } = input;
   const rowMap =
@@ -190,6 +216,7 @@ export function computeBreakdown(input: {
   const addons = priceAddons(input.addonDefinitions ?? [], input.addonSelections ?? [], {
     nights: nightDates.length,
     guests,
+    times: input.times,
   });
   const addonsTotal = addons.reduce((s, a) => s + a.total, 0);
 

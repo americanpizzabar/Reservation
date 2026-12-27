@@ -84,6 +84,7 @@ export default async function AdminDashboard() {
                       <Link href={`/admin/bookings/${b.id}`} className="hover:text-amber">
                         {d(b.checkIn)}
                       </Link>
+                      {b.checkInTime ? <span className="ml-2 text-xs text-fog tabular-nums">{b.checkInTime}〜</span> : null}
                     </td>
                     <td className={td}>{propertyName}</td>
                     <td className={td}>
@@ -109,7 +110,8 @@ export default async function AdminDashboard() {
                 {data.inHouse.map(({ b, propertyName }) => (
                   <li key={b.id}>
                     <Link href={`/admin/bookings/${b.id}`} className="hover:text-amber">
-                      {propertyName} — {b.guestName}様（〜{d(b.checkOut)}）
+                      {propertyName} — {b.guestName}様（〜{d(b.checkOut)}
+                      {b.checkOutTime ? ` ${b.checkOutTime}` : ""}）
                     </Link>
                   </li>
                 ))}

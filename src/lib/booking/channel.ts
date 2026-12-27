@@ -7,6 +7,7 @@ import { notifySyncFailure, refreshChannelDays, writeSyncLog } from "@/lib/chann
 import type { ChannelBookingPayload } from "@/lib/channel-sync/types";
 import { addDays } from "@/lib/dates";
 import { getSiteUrl, isStripeTestMode } from "@/lib/env";
+import { bookingTimes } from "@/lib/stay-times";
 
 /** 自社予約 → チャネル（Beds24 など）へ登録する内容。宿泊者名簿（旅券・住所・職業）は含めない */
 export function channelPayload(booking: Booking, property: Property): ChannelBookingPayload {
@@ -30,6 +31,7 @@ export function channelPayload(booking: Booking, property: Property): ChannelBoo
       { label: "オプション", amount: booking.addonsTotal },
       { label: "税", amount: booking.taxTotal },
     ].filter((l) => l.amount > 0),
+    times: bookingTimes(booking, property),
     adminUrl: `${getSiteUrl()}/admin/bookings/${booking.id}`,
     test: booking.paymentMethod === "demo" || isStripeTestMode(),
     attemptedBefore: booking.channelPushAttemptedAt != null,

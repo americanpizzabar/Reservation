@@ -27,6 +27,7 @@ const booking = (locale: "en" | "ja") =>
     accommodationTotal: 45_695,
     cleaningFee: 22_000,
     addonsTotal: 0,
+    selectedAddons: [] as Booking["selectedAddons"],
     taxTotal: 400,
     grandTotal: 68_095,
   }) as Booking;
@@ -49,6 +50,17 @@ describe("booking confirmation email", () => {
     expect(html).toContain("ご予約が確定しました");
     expect(html).toContain("宿泊料金（1泊）");
     expect(html).toContain("大人2名");
+  });
+  it("shows the times agreed for this booking, not the current standard times", async () => {
+    const early = { addonId: "a", kind: "early_check_in", time: "13:00", nameJa: "アーリーチェックイン（13:00から）", nameEn: "Early check-in (from 13:00)", pricingType: "per_hour", unitPrice: 10_000, quantity: 1, total: 10_000 } as const;
+    const b = { ...booking("en"), checkInTime: "13:00", checkOutTime: "09:30", selectedAddons: [early] };
+    const html = text(await render(createElement(BookingConfirmationEmail, { booking: b, property, portalUrl })));
+    expect(html).not.toMatch(JAPANESE);
+    expect(html).toContain("from 13:00");
+    expect(html).toContain("by 09:30");
+    expect(html).toContain("Early check-in (from 13:00)");
+    expect(html).toContain("¥10,000");
+    expect(html).not.toContain("15:00");
   });
 });
 

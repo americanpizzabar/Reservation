@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { PriceBreakdown, StayValidationError } from "@/lib/pricing";
+import type { AddonSelection, PriceBreakdown, StayValidationError } from "@/lib/pricing";
+import type { StayTimeKind } from "@/lib/stay-times";
 
 export type QuoteRequest = {
   slug: string;
@@ -10,13 +11,15 @@ export type QuoteRequest = {
   adults: number;
   children: number;
   purpose: "stay" | "studio" | "showroom";
-  addons: { addonId: string; quantity: number }[];
+  addons: AddonSelection[];
 };
 
 export type QuoteResponse = {
   ok: boolean;
   error: StayValidationError | null;
   breakdown: PriceBreakdown;
+  /** この日程で、アーリーチェックイン・レイトチェックアウトを受けられるか */
+  stayTimes: Record<StayTimeKind, boolean>;
   quoteToken: string;
   airbnbComparableTotal: number;
   directSavings: number;

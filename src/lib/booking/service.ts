@@ -12,20 +12,23 @@ import {
 import { normalizePolicy } from "@/lib/cancellation";
 import { getChannelAdapter } from "@/lib/channel-sync";
 import { knowsAvailability, releaseExpiredHolds, verifyBeforeCheckout } from "@/lib/channel-sync/service";
-import { eachNight, firstCheckIn, todayInTokyo, type ISODate } from "@/lib/dates";
+import { addDays, eachNight, firstCheckIn, todayInTokyo, type ISODate } from "@/lib/dates";
 import { env, isStripeEnabled } from "@/lib/env";
 import { newAccessToken, newBookingCode, newCheckinPin, newId, safeEqual } from "@/lib/ids";
 import {
   computeBreakdown,
+  nightStatus,
   spreadLiveTotal,
   validateRequest,
   validateStay,
   type AddonSelection,
+  type InventoryRowLike,
   type PriceBreakdown,
   type StayValidationError,
 } from "@/lib/pricing";
 import { getActiveAddons, getInventoryRows, pricingSettings, toNightRateInput } from "@/lib/properties";
 import { bookingState } from "@/lib/site-stage";
+import { agreedTimes, type StayTimeKind } from "@/lib/stay-times";
 import { getStripe } from "@/lib/stripe";
 import { mayExistInChannel } from "./channel";
 
@@ -54,7 +57,20 @@ export type QuoteInput = {
 export type QuoteResult = {
   breakdown: PriceBreakdown;
   error: StayValidationError | null;
+  /** この日程で、アーリーチェックイン・レイトチェックアウトを受けられるか */
+  stayTimes: Record<StayTimeKind, boolean>;
+  /** 選ばれたアーリーチェックイン・レイトチェックアウトのうち、受けられないものがある（見積りには含めていない） */
+  stayTimeRefused: boolean;
 };
+
+/**
+ * アーリーチェックインは前日の夜、レイトチェックアウトは出発日の夜が空いているときだけ受ける。
+ * 前後のお客様と時間が重ならないようにするため（あとから前後に予約が入っても、清掃の時間は残る）。
+ */
+function stayTimesFor(rows: Map<ISODate, InventoryRowLike>, checkIn: ISODate, checkOut: ISODate, now: Date): Record<StayTimeKind, boolean> {
+  const free = (d: ISODate) => nightStatus(rows.get(d), now) === "available";
+  return { early_check_in: free(addDays(checkIn, -1)), late_check_out: free(checkOut) };
+}
 
 const requestOf = ({ property, checkIn, checkOut, adults, children }: QuoteInput) => ({
   checkIn,
@@ -77,12 +93,15 @@ function emptyBreakdown({ property, checkIn, adults, children }: QuoteInput): Pr
 export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: string; liveTotal?: number | null } = {}): Promise<QuoteResult> {
   const { property } = input;
   const invalid = validateRequest(requestOf(input));
-  if (invalid) return { breakdown: emptyBreakdown(input), error: invalid };
-  // チェックアウト日の条件（チェックアウト不可の日）も見るため、最後の泊の翌日まで読む
-  const rows = await getInventoryRows(property.id, input.checkIn, input.checkOut);
+  if (invalid) {
+    return { breakdown: emptyBreakdown(input), error: invalid, stayTimes: { early_check_in: true, late_check_out: true }, stayTimeRefused: false };
+  }
+  // 前後に宿泊があるかと、チェックアウト日の条件（チェックアウト不可の日）も見るため、前の日から最後の泊の翌日まで読む
+  const rows = await getInventoryRows(property.id, addDays(input.checkIn, -1), input.checkOut);
   const allAddons = await getActiveAddons(property.id);
-  const addonDefs = allAddons.filter((a) => a.purposes.includes(input.purpose));
   const now = new Date();
+  const stayTimes = stayTimesFor(rows, input.checkIn, input.checkOut, now);
+  const addonDefs = allAddons.filter((a) => a.purposes.includes(input.purpose) && (a.kind === "extra" || stayTimes[a.kind]));
   const error = validateStay({
     ...requestOf(input),
     minNightsDefault: property.minNightsDefault,
@@ -101,8 +120,11 @@ export async function quoteStay(input: QuoteInput, opts: { ignoreHoldFor?: strin
     rows: opts.liveTotal != null ? spreadLiveTotal(settings, rates, opts.liveTotal) : rates,
     addonDefinitions: addonDefs,
     addonSelections: input.addons,
+    times: { checkIn: property.checkInTime, checkOut: property.checkOutTime },
   });
-  return { breakdown, error };
+  // 時刻の指定（minutes）があるのに明細にないものは、受けられなかったもの
+  const stayTimeRefused = input.addons.some((s) => s.minutes != null && !breakdown.addons.some((a) => a.addonId === s.addonId));
+  return { breakdown, error, stayTimes, stayTimeRefused };
 }
 
 export type GuestInput = {
@@ -158,6 +180,9 @@ const countOpenHolds = (db: Database, clientKey: string, now: Date) =>
     .from(bookings)
     .where(and(eq(bookings.clientKey, clientKey), eq(bookings.status, "pending_payment"), gt(bookings.holdExpiresAt, now)));
 
+const stayTimeUnavailable = () =>
+  new BookingError("stay_time_unavailable", "お選びのチェックイン・チェックアウト時刻は、この日程ではご利用いただけなくなりました。内容をご確認ください", undefined, 409);
+
 const tooManyHolds = () =>
   new BookingError("too_many_holds", "お手続き中のご予約が複数あります。いずれかを完了するか、しばらくたってからもう一度お試しください", undefined, 429);
 
@@ -203,7 +228,10 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
   // 日別の料金が分かる連携先（Beds24）では、取り込み済みの料金がすでに最新になっている
   const quote = await quoteStay(input, { liveTotal: live.days ? null : live.accommodationTotal });
   if (quote.error) throw new BookingError(quote.error.code, undefined, quote.error);
+  // 選んだ時刻を受けられないまま、黙って通常の時刻で予約を取らない
+  if (quote.stayTimeRefused) throw stayTimeUnavailable();
   const { breakdown } = quote;
+  const times = agreedTimes({ checkIn: property.checkInTime, checkOut: property.checkOutTime }, breakdown.addons);
 
   const now = new Date();
   const bookingId = newId("bk");
@@ -226,12 +254,24 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
         or(isNull(dailyInventoryRates.holdBookingId), lt(dailyInventoryRates.holdExpiresAt, now)),
       ),
     );
-  if (hold.rowsAffected !== nights.length) {
-    await db
+  const letGo = () =>
+    db
       .update(dailyInventoryRates)
       .set({ holdBookingId: null, holdExpiresAt: null })
       .where(eq(dailyInventoryRates.holdBookingId, bookingId));
+  if (hold.rowsAffected !== nights.length) {
+    await letGo();
     throw new BookingError("unavailable", "ただいま他のお客様が手続き中、または予約済みの日程です");
+  }
+  const moved = breakdown.addons.filter((a) => a.kind);
+  if (moved.length) {
+    // 前後の日程の手続きが同時に進んでいると、上の確認をどちらも通り抜けるため、押さえた後にもう一度確かめる
+    const around = await getInventoryRows(property.id, addDays(input.checkIn, -1), input.checkOut);
+    const still = stayTimesFor(around, input.checkIn, input.checkOut, new Date());
+    if (moved.some((a) => !still[a.kind!])) {
+      await letGo();
+      throw stayTimeUnavailable();
+    }
   }
 
   let bookingCode = newBookingCode();
@@ -243,6 +283,8 @@ export async function createCheckout(input: CheckoutInput): Promise<CheckoutResu
     purpose: input.purpose,
     checkIn: input.checkIn,
     checkOut: input.checkOut,
+    checkInTime: times.checkIn,
+    checkOutTime: times.checkOut,
     nights: nights.length,
     adults: input.adults,
     children: input.children,
@@ -475,6 +517,8 @@ export async function confirmBookingPayment(
         and(
           open,
           sql`(select count(*) from ${dailyInventoryRates} where ${dailyInventoryRates.bookingId} = ${bookingId}) = ${nights.length}`,
+          // 仮押さえが切れているあいだに入った前後の予約と、同じ日の出発・到着の時刻が重ならないこと
+          sql`not exists (select 1 from ${bookings} as other where other.property_id = ${booking.propertyId} and other.status = 'confirmed' and other.id <> ${bookingId} and ((other.check_out = ${booking.checkIn} and other.check_out_time >= ${booking.checkInTime}) or (other.check_in = ${booking.checkOut} and other.check_in_time <= ${booking.checkOutTime})))`,
         ),
       ),
     // そろわなかったとき：押さえた日を手放し、不成立として閉じる

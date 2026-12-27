@@ -15,13 +15,14 @@ export async function POST(request: Request) {
   try {
     const property = await getPropertyBySlug(input.slug);
     if (!property) return jsonError("not_found", "物件が見つかりません", 404);
-    const { breakdown, error } = await quoteStay({ ...input, property });
+    const { breakdown, error, stayTimes } = await quoteStay({ ...input, property });
     // 旅券画像のアップロードを、予約の手続き中だけに限るための目印。入力に時間がかかっても切れないよう長めにする
     const { token: quoteToken } = issueToken(`quote:${property.id}`, 6 * 60 * 60);
     return Response.json({
       ok: !error,
       error,
       breakdown,
+      stayTimes,
       quoteToken,
       airbnbComparableTotal: breakdown.accommodationBaseTotal,
       directSavings: Math.max(0, breakdown.accommodationBaseTotal - breakdown.accommodationTotal),

@@ -14,6 +14,7 @@ import { CopyButton } from "@/components/admin/copy-button";
 import { ActionForm, SubmitButton } from "@/components/admin/forms";
 import { MediaUploader } from "@/components/admin/media-uploader";
 import { PropertyForm } from "@/components/admin/property-form";
+import { StayTimesForm } from "@/components/admin/stay-times-form";
 import { btnGhost, btnOutline, Field, inputCls, labelCls, PageHeader, Panel, selectCls } from "@/components/admin/ui";
 import type { Addon } from "@/db/schema";
 import { MEDIA_CATEGORY_LABEL, PRICING_TYPE_LABEL, PURPOSE_LABEL } from "@/lib/admin/labels";
@@ -21,6 +22,7 @@ import { propertyDetail } from "@/lib/admin/queries";
 import { requireAdmin } from "@/lib/auth";
 import { getSiteUrl } from "@/lib/env";
 import { getSiteProperty } from "@/lib/properties";
+import type { StayTimeKind } from "@/lib/stay-times";
 import { isPublicUploadEnabled } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +45,7 @@ function AddonFields({ addon, propertyId }: { addon?: Addon; propertyId: string 
         </Field>
         <Field label="課金単位">
           <select name="pricingType" defaultValue={addon?.pricingType ?? "per_stay"} className={selectCls}>
-            {Object.entries(PRICING_TYPE_LABEL).map(([k, v]) => (
+            {Object.entries(PRICING_TYPE_LABEL).filter(([k]) => k !== "per_hour").map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
               </option>
@@ -92,7 +94,9 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
   const sp = await searchParams;
   const [detail, siteProperty] = await Promise.all([propertyDetail(id), getSiteProperty()]);
   if (!detail) notFound();
-  const { property, media, addons } = detail;
+  const { property, media } = detail;
+  const addons = detail.addons.filter((a) => a.kind === "extra");
+  const stayTimeOffers = detail.addons.filter((a) => a.kind !== "extra");
   const icalUrl = `${getSiteUrl()}/api/ical/${property.id}.ics?token=${property.icalExportToken}`;
   const uploadEnabled = isPublicUploadEnabled();
 
@@ -119,7 +123,23 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
       />
 
       <div className="grid gap-6 2xl:grid-cols-[1.4fr_1fr]">
-        <PropertyForm property={property} />
+        <div className="space-y-6">
+          <Panel title="チェックイン・チェックアウト">
+            <StayTimesForm
+              propertyId={property.id}
+              times={{ checkIn: property.checkInTime, checkOut: property.checkOutTime }}
+              offers={stayTimeOffers.map((a) => ({
+                kind: a.kind as StayTimeKind,
+                enabled: a.isActive,
+                maxMinutes: a.maxMinutes ?? 60,
+                price: a.price,
+                pricingType: a.pricingType === "per_hour" ? "per_hour" : "per_stay",
+                purposes: a.purposes,
+              }))}
+            />
+          </Panel>
+          <PropertyForm property={property} />
+        </div>
 
         <div className="space-y-6">
           <Panel title="iCal エクスポート（Airbnb へ登録）">
@@ -225,6 +245,7 @@ export default async function EditPropertyPage({ params, searchParams }: PagePro
           </Panel>
 
           <Panel title={`オプション（${addons.length}）`}>
+            <p className="mb-5 text-[0.7rem] leading-5 text-fog">アーリーチェックインとレイトチェックアウトは、「チェックイン・チェックアウト」の欄で設定します。</p>
             <div className="space-y-6">
               {addons.map((a) => (
                 <div key={a.id} className="border-b border-line pb-6">

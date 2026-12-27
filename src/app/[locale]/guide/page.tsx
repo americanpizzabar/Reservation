@@ -9,8 +9,9 @@ import { faqItems } from "@/content/faq";
 import { PARKING_SPACES, pick, PUBLIC_ADDRESS } from "@/content/site";
 import { Link } from "@/i18n/navigation";
 import { policyTable } from "@/lib/cancellation";
-import { getSiteProperty, localized, operatorName } from "@/lib/properties";
+import { getActiveAddons, getSiteProperty, localized, operatorName } from "@/lib/properties";
 import { localeAlternates } from "@/lib/seo";
+import { movedTime, STAY_TIME_KINDS } from "@/lib/stay-times";
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/guide">): Promise<Metadata> {
   const { locale } = await params;
@@ -26,6 +27,13 @@ export default async function GuidePage({ params }: PageProps<"/[locale]/guide">
   const property = await getSiteProperty();
   if (!property) return <NotReady />;
   const t = await getTranslations();
+  const times = { checkIn: property.checkInTime, checkOut: property.checkOutTime };
+  const addons = await getActiveAddons(property.id);
+  const offers = STAY_TIME_KINDS.flatMap((kind) => {
+    const offer = addons.find((a) => a.kind === kind && a.purposes.includes("stay"));
+    const time = offer?.maxMinutes ? movedTime(kind, times, offer.maxMinutes) : null;
+    return time ? [{ kind, time }] : [];
+  });
   const policy = policyTable(property.cancellationPolicy, locale, property.lodgingTaxPerPersonNight);
   const rules = localized(property, "houseRules", locale)
     .split("\n")
@@ -48,6 +56,11 @@ export default async function GuidePage({ params }: PageProps<"/[locale]/guide">
           </div>
         </dl>
         <p className="body mt-6">{t("guide.arrivalBody", { time: property.checkInTime })}</p>
+        {offers.map(({ kind, time }) => (
+          <p key={kind} className="body mt-4">
+            {t(kind === "early_check_in" ? "guide.earlyOffer" : "guide.lateOffer", { time })}
+          </p>
+        ))}
         <p className="body mt-4">{t("guide.parkingBody", { count: PARKING_SPACES })}</p>
       </>
     ),

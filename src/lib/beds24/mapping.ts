@@ -230,6 +230,7 @@ export function toBeds24Booking(b: ChannelBookingPayload): Record<string, unknow
   const lines = [
     `サイト予約 ${b.bookingCode}（${b.test ? "テスト予約・請求なし" : "サイトで支払い済み"}）`,
     `合計 ${yen(b.grandTotal)}${b.priceLines?.length ? `（${b.priceLines.map((l) => `${l.label} ${yen(l.amount)}`).join("、")}）` : ""}`,
+    ...(b.times ? [`チェックイン ${b.times.checkIn}から・チェックアウト ${b.times.checkOut}まで`] : []),
     ...(b.adminUrl ? [b.adminUrl] : []),
   ];
   return {

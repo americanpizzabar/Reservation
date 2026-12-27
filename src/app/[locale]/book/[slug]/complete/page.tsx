@@ -15,6 +15,7 @@ import { isEmailEnabled } from "@/lib/env";
 import { safeEqual } from "@/lib/ids";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById } from "@/lib/properties";
+import { bookingTimes } from "@/lib/stay-times";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,7 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
 
   const { state, booking, registering } = await resolveState(found, str(sp.payment_intent));
   const property = await getPropertyById(booking.propertyId);
+  const times = property ? bookingTimes(booking, property) : null;
   const portalHref = `/stays/${booking.bookingCode}?t=${encodeURIComponent(booking.accessToken)}`;
 
   if (state === "confirmed") {
@@ -81,8 +83,8 @@ export default async function CompletePage({ params, searchParams }: PageProps<"
             [
               [t("booking.bookingCode"), booking.bookingCode, null],
               [t("common.totalTaxIncluded"), formatJPY(booking.grandTotal, locale), null],
-              [t("common.checkIn"), day(booking.checkIn), property ? t("guide.from", { time: property.checkInTime }) : null],
-              [t("common.checkOut"), day(booking.checkOut), property ? t("guide.until", { time: property.checkOutTime }) : null],
+              [t("common.checkIn"), day(booking.checkIn), times ? t("guide.from", { time: times.checkIn }) : null],
+              [t("common.checkOut"), day(booking.checkOut), times ? t("guide.until", { time: times.checkOut }) : null],
             ] as const
           ).map(([label, value, note]) => (
             <div key={label} className="border-b border-rule py-5">

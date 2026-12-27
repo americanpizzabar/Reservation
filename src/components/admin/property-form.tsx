@@ -69,8 +69,6 @@ export function PropertyForm({ property }: { property: Property }) {
           <Text name="beds" label="ベッド" type="number" />
           <Text name="bathrooms" label="バスルーム" type="number" />
         </div>
-        <Text name="checkInTime" label="チェックイン時刻" hint="HH:MM" />
-        <Text name="checkOutTime" label="チェックアウト時刻" hint="HH:MM" />
         <div className="md:col-span-2">
           <p className={labelCls}>アメニティ・設備</p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">

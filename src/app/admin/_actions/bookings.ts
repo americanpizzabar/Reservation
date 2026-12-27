@@ -15,7 +15,7 @@ import { isEmailEnabled } from "@/lib/env";
 import { sendBookingConfirmation } from "@/lib/email/notifications";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById } from "@/lib/properties";
-import { refreshPublicPages } from "@/lib/public-pages";
+import { publishChanges } from "@/lib/public-pages";
 
 const cancelSchema = z.object({
   bookingId: z.string().min(1).max(64),
@@ -59,7 +59,7 @@ export async function cancelBookingAction(_prev: ActionResult, formData: FormDat
   }
   // キャンセル後はフォーム自体が非表示になるため、結果はページ上部のバナーで伝える
   const notified = parsed.data.notifyGuest && isEmailEnabled() ? "1" : "0";
-  refreshPublicPages();
+  publishChanges();
   redirect(`/admin/bookings/${encodeURIComponent(parsed.data.bookingId)}?cancelled=1&notified=${notified}`);
 }
 

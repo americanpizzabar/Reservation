@@ -10,6 +10,7 @@ import type { LibSQLDatabase } from "drizzle-orm/libsql";
 import { MockChannelAdapter } from "@/lib/channel-sync/mock";
 import { addDays, eachNight, todayInTokyo, type ISODate } from "@/lib/dates";
 import { computeBreakdown, type PricingSettings } from "@/lib/pricing";
+import { agreedTimes } from "@/lib/stay-times";
 import * as schema from "./schema";
 import { LIVE_PROPERTY, SEED_PROPERTIES, type SeedProperty } from "./seed-content";
 
@@ -54,6 +55,8 @@ async function insertProperty(db: DB, seed: SeedProperty, opts: { demo: boolean 
     seed.addons.map((a, i) => ({
       id: `addon_${p.slug}_${a.key}`,
       propertyId: p.id,
+      kind: a.kind ?? ("extra" as const),
+      maxMinutes: a.maxMinutes ?? null,
       nameJa: a.nameJa,
       nameEn: a.nameEn,
       descriptionJa: a.descriptionJa,
@@ -252,7 +255,10 @@ async function seedDemoInventoryAndBookings(db: DB, now: Date) {
       pricingType: a.pricingType,
       maxQuantity: a.maxQuantity ?? 1,
       isActive: true,
+      kind: a.kind,
+      maxMinutes: a.maxMinutes,
     }));
+    const times = { checkIn: p.checkInTime ?? "15:00", checkOut: p.checkOutTime ?? "10:00" };
     const breakdown = computeBreakdown({
       settings: settingsOf(p, cleaningByProperty.get(p.id) ?? null),
       checkIn,
@@ -261,8 +267,10 @@ async function seedDemoInventoryAndBookings(db: DB, now: Date) {
       children: spec.children,
       rows: nights.map((d) => ({ date: d, syncedPrice: rows.get(d)?.syncedPrice ?? null, overridePrice: null })),
       addonDefinitions: addonDefs,
-      addonSelections: spec.addonKeys.map((a) => ({ addonId: `addon_${p.slug}_${a.key}`, quantity: a.qty ?? 1 })),
+      addonSelections: spec.addonKeys.map((a) => ({ addonId: `addon_${p.slug}_${a.key}`, quantity: a.qty ?? 1, minutes: addonDefs.find((d) => d.id === `addon_${p.slug}_${a.key}`)?.maxMinutes ?? undefined })),
+      times,
     });
+    const agreed = agreedTimes(times, breakdown.addons);
     const bookingId = `bk_demo_${spec.code.slice(-2)}`;
     const paidAt = new Date(now.getTime() - (spec.offset < 0 ? 40 : 3) * DAY);
     const stripeFee = Math.round(breakdown.grandTotal * 0.036);
@@ -277,6 +285,8 @@ async function seedDemoInventoryAndBookings(db: DB, now: Date) {
       purpose: spec.purpose ?? "stay",
       checkIn,
       checkOut,
+      checkInTime: agreed.checkIn,
+      checkOutTime: agreed.checkOut,
       nights: nights.length,
       adults: spec.adults,
       children: spec.children,

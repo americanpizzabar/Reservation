@@ -98,5 +98,21 @@ export const bundledMigrations: BundledMigration[] = [
     "sql": [
       "-- LUMINA FUJI のチェックアウトを 11:00 から 10:00 に変更（管理画面で別の時刻にしてある場合は変えない）\nUPDATE `properties` SET `check_out_time` = '10:00', `updated_at` = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE `slug` = 'lumina-fuji' AND `check_out_time` = '11:00';\n"
     ]
+  },
+  {
+    "tag": "0006_stay_times",
+    "folderMillis": 1798363268223,
+    "hash": "735515f7b49b7e842129a27ea29216a4da2543d2b087259a8af4df7cb0b71a13",
+    "sql": [
+      "ALTER TABLE `addons` ADD `kind` text DEFAULT 'extra' NOT NULL;",
+      "\nALTER TABLE `addons` ADD `max_minutes` integer;",
+      "\nCREATE UNIQUE INDEX `addons_property_kind_uq` ON `addons` (`property_id`,`kind`) WHERE \"addons\".\"kind\" <> 'extra';",
+      "\nALTER TABLE `bookings` ADD `check_in_time` text;",
+      "\nALTER TABLE `bookings` ADD `check_out_time` text;",
+      "\n-- 初期データのアーリーチェックイン・レイトチェックアウトを、時刻を設定できる形に変える（料金と販売状況はそのまま。名称を変えてある場合は触らない）\nUPDATE `addons` SET `kind` = 'early_check_in', `max_minutes` = 120, `name_ja` = 'アーリーチェックイン', `name_en` = 'Early check-in', `description_ja` = NULL, `description_en` = NULL, `max_quantity` = 1, `pricing_type` = 'per_stay' WHERE `id` = 'addon_lumina-fuji_early' AND `name_ja` = 'アーリーチェックイン（13:00〜）';",
+      "\nUPDATE `addons` SET `kind` = 'late_check_out', `max_minutes` = 180, `name_ja` = 'レイトチェックアウト', `name_en` = 'Late check-out', `description_ja` = NULL, `description_en` = NULL, `max_quantity` = 1, `pricing_type` = 'per_stay' WHERE `id` = 'addon_lumina-fuji_late' AND `name_ja` = 'レイトチェックアウト（〜13:00）';",
+      "\n-- 案内文に直接書いてあった時刻を、予約ごとの時刻と食い違わない書き方に変える\nUPDATE `properties` SET `checkin_guide_ja` = replace(`checkin_guide_ja`, '15:00以降に暗証番号を入力', 'チェックイン時刻以降に暗証番号を入力'), `checkin_guide_en` = replace(`checkin_guide_en`, 'enter it at the door from 15:00.', 'enter it at the door from your check-in time.') WHERE `slug` = 'lumina-fuji';",
+      "\n-- すでに入っている予約に、いまの時刻を記録する\nUPDATE `bookings` SET `check_in_time` = (SELECT `check_in_time` FROM `properties` WHERE `properties`.`id` = `bookings`.`property_id`), `check_out_time` = (SELECT `check_out_time` FROM `properties` WHERE `properties`.`id` = `bookings`.`property_id`) WHERE `check_in_time` IS NULL;\n"
+    ]
   }
 ];

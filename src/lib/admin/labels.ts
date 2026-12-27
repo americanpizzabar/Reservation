@@ -17,6 +17,7 @@ export const PRICING_TYPE_LABEL: Record<AddonPricingType, string> = {
   per_night: "1泊あたり",
   per_guest: "1名あたり",
   per_unit: "数量単位",
+  per_hour: "1時間あたり",
 };
 
 export const PURPOSE_LABEL: Record<BookingPurpose, string> = { stay: "宿泊", studio: "撮影利用", showroom: "ショールーム体験" };

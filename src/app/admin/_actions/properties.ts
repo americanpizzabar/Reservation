@@ -1,15 +1,15 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, max, ne } from "drizzle-orm";
+import { and, asc, eq, gte, lte, max, ne, or } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, runBatch } from "@/db/client";
 import {
   addons,
-  ADDON_PRICING_TYPES,
   BOOKING_PURPOSES,
+  bookings,
   LICENSE_TYPES,
   MEDIA_CATEGORIES,
   properties,
@@ -23,9 +23,11 @@ import { requireAdmin } from "@/lib/auth";
 import { DEFAULT_CANCELLATION_POLICY } from "@/lib/cancellation";
 import { syncProperty, writeSyncLog } from "@/lib/channel-sync/service";
 import { planSourceChange } from "@/lib/channel-sync/source";
+import { formatDate, todayInTokyo } from "@/lib/dates";
 import { isDemoMode } from "@/lib/env";
 import { newId } from "@/lib/ids";
-import { refreshPublicPages } from "@/lib/public-pages";
+import { publishChanges } from "@/lib/public-pages";
+import { bookingTimes, isTime, MAX_WIDTH, STAY_TIME_KINDS, stayTimesProblem, WIDTH_STEP } from "@/lib/stay-times";
 import { deleteObject, isPublicUploadEnabled } from "@/lib/storage";
 
 const optText = (max: number) =>
@@ -53,7 +55,6 @@ const optNumber = (min: number, max: number) =>
       }
       return n;
     });
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "時刻は HH:MM 形式で入力してください");
 const slugSchema = z.string().trim().regex(/^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/, "スラッグは半角英小文字・数字・ハイフンで入力してください");
 
 const propertySchema = z.object({
@@ -88,8 +89,6 @@ const propertySchema = z.object({
   bedrooms: int(0, 50),
   beds: int(0, 100),
   bathrooms: int(0, 50),
-  checkInTime: time,
-  checkOutTime: time,
   baseCleaningFee: int(0, 1_000_000),
   directRateMultiplier: z.coerce.number({ error: "数値を入力してください" }).min(0.5, "0.5〜1.5 の範囲で入力してください").max(1.5, "0.5〜1.5 の範囲で入力してください"),
   fallbackWeekdayPrice: int(1000, 10_000_000),
@@ -191,6 +190,7 @@ const FIELD_LABEL: Record<string, string> = {
   price: "料金",
   pricingType: "料金タイプ",
   maxQuantity: "最大数量",
+  maxMinutes: "時間幅",
   purposes: "対象の利用目的",
 };
 
@@ -268,10 +268,110 @@ export async function updatePropertyAction(_prev: ActionResult, formData: FormDa
       notes.push(result.message);
     }
   }
-  refreshPublicPages();
+  publishChanges();
   refresh();
   const message = ["保存しました", ...notes].join("。");
   return failed ? fail(message) : ok(message);
+}
+
+/* --------------------------- チェックイン・チェックアウト -------------------------- */
+const clock = z.string().refine(isTime, "時刻を入力してください");
+const stayTimeSchema = z.object({
+  maxMinutes: int(WIDTH_STEP, MAX_WIDTH).refine((v) => v % WIDTH_STEP === 0, "30分きざみで選んでください"),
+  price: int(0, 1_000_000),
+  pricingType: z.enum(["per_stay", "per_hour"]),
+  purposes: z.array(z.enum(BOOKING_PURPOSES)).min(1, "対象の利用目的を1つ以上選択してください"),
+});
+const STAY_TIME_NAME = {
+  early_check_in: { nameJa: "アーリーチェックイン", nameEn: "Early check-in" },
+  late_check_out: { nameJa: "レイトチェックアウト", nameEn: "Late check-out" },
+} as const;
+/** お客様向けの文章のうち、時刻を直接書いてあるかもしれないもの */
+const TIMED_TEXTS = ["houseRulesJa", "houseRulesEn", "checkinGuideJa", "checkinGuideEn", "descriptionJa", "descriptionEn"] as const;
+
+/** 通常のチェックイン・チェックアウト時刻と、アーリーチェックイン・レイトチェックアウトの有無・時間幅・料金を保存する */
+export async function saveStayTimesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const session = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const parsed = z
+    .object({ checkInTime: clock, checkOutTime: clock })
+    .safeParse({ checkInTime: formData.get("checkInTime") ?? "", checkOutTime: formData.get("checkOutTime") ?? "" }, JA);
+  if (!parsed.success) return fail(firstError(parsed.error));
+  const { checkInTime, checkOutTime } = parsed.data;
+
+  const db = await getDb();
+  const [before] = await db.select().from(properties).where(eq(properties.id, id)).limit(1);
+  if (!before) return fail("物件が見つかりません");
+  const existing = await db.select().from(addons).where(and(eq(addons.propertyId, id), ne(addons.kind, "extra")));
+
+  const widths = { early_check_in: 0, late_check_out: 0 };
+  const writes = [];
+  for (const kind of STAY_TIME_KINDS) {
+    const row = existing.find((a) => a.kind === kind);
+    if (formData.get(`${kind}.enabled`) !== "on") {
+      // 提供をやめるときは、次に再開できるよう、幅と料金はそのまま残す
+      if (row?.isActive) writes.push(db.update(addons).set({ isActive: false }).where(eq(addons.id, row.id)));
+      continue;
+    }
+    const offer = stayTimeSchema.safeParse(
+      {
+        maxMinutes: formData.get(`${kind}.maxMinutes`),
+        // 空欄を0円（無料）として扱わない
+        price: formData.get(`${kind}.price`) || undefined,
+        pricingType: formData.get(`${kind}.pricingType`),
+        purposes: formData.getAll(`${kind}.purposes`),
+      },
+      JA,
+    );
+    if (!offer.success) return fail(`${STAY_TIME_NAME[kind].nameJa}の${firstError(offer.error)}`);
+    widths[kind] = offer.data.maxMinutes;
+    const values = { ...STAY_TIME_NAME[kind], ...offer.data, isActive: true };
+    writes.push(
+      row
+        ? db.update(addons).set(values).where(eq(addons.id, row.id))
+        : db.insert(addons).values({ id: newId("addon"), propertyId: id, kind, ...values }),
+    );
+  }
+  const problem = stayTimesProblem({ checkIn: checkInTime, checkOut: checkOutTime }, widths.early_check_in, widths.late_check_out);
+  if (problem) return fail(problem);
+
+  // 入っている予約の時刻は変わらないため、新しい時刻で前後に予約が入ると、時間が重なるものがないか確かめる
+  const [clash] = await db
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.propertyId, id),
+        eq(bookings.status, "confirmed"),
+        gte(bookings.checkOut, todayInTokyo()),
+        or(lte(bookings.checkInTime, checkOutTime), gte(bookings.checkOutTime, checkInTime)),
+      ),
+    )
+    .orderBy(asc(bookings.checkIn))
+    .limit(1);
+  if (clash) {
+    const t = bookingTimes(clash, before);
+    return fail(
+      `予約 ${clash.bookingCode}（${formatDate(clash.checkIn, "ja")} ${t.checkIn}〜${formatDate(clash.checkOut, "ja")} ${t.checkOut}）と、前後のお客様の時間が重なるため、この時刻には変更できません`,
+    );
+  }
+
+  await runBatch(db, [db.update(properties).set({ checkInTime, checkOutTime }).where(eq(properties.id, id)), ...writes]);
+  await writeSyncLog({
+    propertyId: id,
+    provider: "admin",
+    syncType: "audit",
+    status: "success",
+    message: `チェックイン・チェックアウトの設定を更新: ${checkInTime}／${checkOutTime}（${session.user.email}）`,
+  });
+  publishChanges();
+  refresh();
+  // 自由に書いた文章の中の時刻は自動では変わらないため、残っていれば知らせる
+  const old = [before.checkInTime !== checkInTime && before.checkInTime, before.checkOutTime !== checkOutTime && before.checkOutTime].filter((v) => v !== false);
+  const stale = TIMED_TEXTS.filter((k) => old.some((t) => before[k]?.includes(t)));
+  return ok(
+    ["保存しました", ...(stale.length ? [`${stale.map((k) => `「${FIELD_LABEL[k]}」`).join("")}の文章に、変更前の時刻が残っています。下の欄で直してください`] : [])].join("。"),
+  );
 }
 
 const createSchema = propertySchema.pick({
@@ -355,7 +455,7 @@ export async function addMediaAction(_prev: ActionResult, formData: FormData): P
   if (!parsed.success) return fail(firstError(parsed.error));
   const db = await getDb();
   await db.insert(propertyMedia).values({ id: newId("media"), ...parsed.data });
-  refreshPublicPages();
+  publishChanges();
   refresh();
   return ok("追加しました");
 }
@@ -373,7 +473,7 @@ export async function updateMediaAction(_prev: ActionResult, formData: FormData)
   if (!parsed.success) return fail(firstError(parsed.error));
   const db = await getDb();
   await db.update(propertyMedia).set(parsed.data).where(eq(propertyMedia.id, id));
-  refreshPublicPages();
+  publishChanges();
   refresh();
   return ok("更新しました");
 }
@@ -386,7 +486,7 @@ export async function deleteMediaAction(_prev: ActionResult, formData: FormData)
   if (!row) return fail("見つかりません");
   await db.delete(propertyMedia).where(eq(propertyMedia.id, id));
   if (row.r2Key && isPublicUploadEnabled()) await deleteObject("public", row.r2Key).catch(() => undefined);
-  refreshPublicPages();
+  publishChanges();
   refresh();
   return ok("削除しました");
 }
@@ -399,7 +499,7 @@ const addonSchema = z.object({
   descriptionJa: optText(300),
   descriptionEn: optText(300),
   price: int(0, 10_000_000),
-  pricingType: z.enum(ADDON_PRICING_TYPES),
+  pricingType: z.enum(["per_stay", "per_night", "per_guest", "per_unit"]),
   unitLabelJa: optText(30),
   unitLabelEn: optText(30),
   maxQuantity: int(1, 99),
@@ -429,7 +529,7 @@ export async function saveAddonAction(_prev: ActionResult, formData: FormData): 
   if (!parsed.success) return fail(firstError(parsed.error));
   const db = await getDb();
   if (id) {
-    await db.update(addons).set(parsed.data).where(and(eq(addons.id, id), eq(addons.propertyId, parsed.data.propertyId)));
+    await db.update(addons).set(parsed.data).where(and(eq(addons.id, id), eq(addons.propertyId, parsed.data.propertyId), eq(addons.kind, "extra")));
   } else {
     await db.insert(addons).values({ id: newId("addon"), ...parsed.data });
   }
@@ -442,7 +542,7 @@ export async function deleteAddonAction(_prev: ActionResult, formData: FormData)
   const id = String(formData.get("id") ?? "");
   const db = await getDb();
   // 過去の予約明細は予約側に名称・単価を保持しているため削除しても影響なし
-  await db.delete(addons).where(eq(addons.id, id));
+  await db.delete(addons).where(and(eq(addons.id, id), eq(addons.kind, "extra")));
   refresh();
   return ok("削除しました");
 }

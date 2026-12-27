@@ -4,7 +4,7 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { LICENSE_LABEL_KEYS } from "@/components/site/license";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import type { Booking, Property } from "@/db/schema";
+import type { Booking } from "@/db/schema";
 import { Link } from "@/i18n/navigation";
 import { getBookingForGuest, isPinVisible, isReceiptAvailable } from "@/lib/booking/service";
 import { bookingPolicy } from "@/lib/booking/cancel";
@@ -12,6 +12,7 @@ import { describePolicy } from "@/lib/cancellation";
 import { formatDate, todayInTokyo } from "@/lib/dates";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById, localized, operatorName } from "@/lib/properties";
+import { bookingTimes, type StayTimes } from "@/lib/stay-times";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, ref
 const STATUS_TONE = { confirmed: "success", pending_payment: "amber", cancelled: "danger", expired: "muted" } as const;
 
 /** 宿泊日程の .ics（チェックイン〜チェックアウト時刻、JST→UTC） */
-function icsDataUri(booking: Booking, property: Property, title: string, address: string): string {
+function icsDataUri(booking: Booking, times: StayTimes, title: string, address: string): string {
   const utc = (date: string, time: string) => {
     const [h, m] = time.split(":").map(Number);
     const d = new Date(`${date}T00:00:00Z`);
@@ -35,8 +36,8 @@ function icsDataUri(booking: Booking, property: Property, title: string, address
     "BEGIN:VEVENT",
     `UID:${booking.bookingCode}@lumina-stay`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`,
-    `DTSTART:${utc(booking.checkIn, property.checkInTime)}`,
-    `DTEND:${utc(booking.checkOut, property.checkOutTime)}`,
+    `DTSTART:${utc(booking.checkIn, times.checkIn)}`,
+    `DTEND:${utc(booking.checkOut, times.checkOut)}`,
     `SUMMARY:${esc(title)}`,
     `LOCATION:${esc(address)}`,
     `DESCRIPTION:${esc(booking.bookingCode)}`,
@@ -70,6 +71,7 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
     );
   }
 
+  const times = bookingTimes(booking, property);
   const today = todayInTokyo();
   const showPin = isPinVisible(booking, today) && booking.checkinPin;
   const dateLong = (d: string) => formatDate(d, locale, { year: "numeric", month: "long", day: "numeric", weekday: "short" });
@@ -107,7 +109,7 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
             {showPin ? (
               <>
                 <p className="mt-5 text-5xl font-medium tracking-[0.3em] text-fg tabular-nums md:text-6xl">{booking.checkinPin}</p>
-                <p className="mt-4 text-[0.95rem] text-soft">{t("portal.pinNote", { time: property.checkInTime })}</p>
+                <p className="mt-4 text-[0.95rem] text-soft">{t("portal.pinNote", { time: times.checkIn })}</p>
               </>
             ) : (
               <p className="body mt-3">{t("portal.pinHidden", { date: dateLong(booking.checkIn) })}</p>
@@ -116,10 +118,10 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
         ) : null}
 
         <dl className="mt-12 grid border-t border-rule sm:grid-cols-2 sm:gap-x-10">
-          <Item label={t("common.checkIn")} note={t("guide.from", { time: property.checkInTime })}>
+          <Item label={t("common.checkIn")} note={t("guide.from", { time: times.checkIn })}>
             {dateLong(booking.checkIn)}
           </Item>
-          <Item label={t("common.checkOut")} note={t("guide.until", { time: property.checkOutTime })}>
+          <Item label={t("common.checkOut")} note={t("guide.until", { time: times.checkOut })}>
             {dateLong(booking.checkOut)}
           </Item>
           <Item
@@ -159,7 +161,7 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
             ) : null}
             {active ? (
               <a
-                href={icsDataUri(booking, property, `${property.name} (${booking.bookingCode})`, address)}
+                href={icsDataUri(booking, times, `${property.name} (${booking.bookingCode})`, address)}
                 download={`${booking.bookingCode}.ics`}
                 className={buttonVariants({ variant: "outline" })}
               >
@@ -191,7 +193,7 @@ export default async function StayPortalPage({ params, searchParams }: PageProps
 
         {rules.length ? (
           <Section title={t("portal.houseRules")}>
-            <Lines items={[t("guide.checkInOut", { checkIn: property.checkInTime, checkOut: property.checkOutTime }), ...rules]} />
+            <Lines items={[t("guide.checkInOut", { checkIn: times.checkIn, checkOut: times.checkOut }), ...rules]} />
           </Section>
         ) : null}
 

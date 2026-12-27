@@ -66,6 +66,8 @@ export type ChannelBookingPayload = {
   /** 料金の内訳（チャネル側のメモ用） */
   priceLines?: { label: string; amount: number }[];
   adminUrl?: string;
+  /** この予約のチェックイン・チェックアウト時刻（チャネル側のメモ用） */
+  times?: { checkIn: string; checkOut: string };
   /** 請求が発生しないテスト予約か（デモ決済、または Stripe のテスト用の鍵） */
   test?: boolean;
   /** 以前に登録を試みて結果が分からなかった予約か（二重登録を防ぐため、先に照会する） */

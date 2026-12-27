@@ -18,6 +18,7 @@ import { portalUrl } from "@/lib/email/notifications";
 import { isEmailEnabled, isR2Enabled, isStripeTestMode } from "@/lib/env";
 import { formatJPY } from "@/lib/money";
 import { getPropertyById } from "@/lib/properties";
+import { bookingTimes } from "@/lib/stay-times";
 
 export const metadata: Metadata = { title: "予約詳細" };
 
@@ -44,6 +45,7 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
   const preview = refundPreview(booking, property);
   const paid = booking.paymentStatus !== "unpaid";
   const breakdown = booking.priceBreakdown;
+  const times = bookingTimes(booking, property);
   const testMode = isStripeTestMode();
   const portal = portalUrl(booking);
 
@@ -103,7 +105,7 @@ export default async function AdminBookingDetail({ params, searchParams }: PageP
             <dl>
               <Row label="物件">{property.name}</Row>
               <Row label="日程">
-                {formatDate(booking.checkIn, "ja")} {property.checkInTime} 〜 {formatDate(booking.checkOut, "ja")} {property.checkOutTime}（
+                {formatDate(booking.checkIn, "ja")} {times.checkIn} 〜 {formatDate(booking.checkOut, "ja")} {times.checkOut}（
                 {booking.nights}泊）
               </Row>
               <Row label="人数">

@@ -16,6 +16,7 @@ import { formatShortDate, nightsBetween } from "@/lib/calendar-utils";
 import { countryOptions } from "@/lib/countries";
 import { formatJPY } from "@/lib/money";
 import type { PriceBreakdown } from "@/lib/pricing";
+import type { StayTimeChoice, StayTimeKind, StayTimes } from "@/lib/stay-times";
 import { cn } from "@/lib/utils";
 import { emptyGuest, GuestForm, needsPassport, type GuestFormState } from "./guest-form";
 import { HoldTimer } from "./hold-timer";
@@ -31,11 +32,14 @@ export type AddonView = {
   name: string;
   description: string;
   price: number;
-  pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit";
+  pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit" | "per_hour";
   maxQuantity: number;
   purposes: Purpose[];
   unitLabel: string;
 };
+
+/** アーリーチェックイン・レイトチェックアウトで選べる時刻 */
+export type TimeOfferView = { id: string; kind: StayTimeKind; purposes: Purpose[]; choices: StayTimeChoice[] };
 
 type CheckoutData = {
   bookingId: string;
@@ -57,6 +61,9 @@ type Props = {
   minNightsDefault: number;
   today: string;
   addons: AddonView[];
+  /** 通常のチェックイン・チェックアウト時刻 */
+  times: StayTimes;
+  timeOffers: TimeOfferView[];
   initial: { checkIn: string | null; checkOut: string | null; adults: number; children: number; purpose: Purpose };
   /** 日程が未選択のときに、カレンダーで最初に表示する月 */
   initialMonth: string | null;
@@ -70,6 +77,39 @@ type Props = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** ひし形の印が付いた、1つだけ選ぶ欄の1行 */
+function ChoiceRow({
+  name,
+  value,
+  checked,
+  disabled = false,
+  onSelect,
+  children,
+}: {
+  name: string;
+  value: string;
+  checked: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex min-h-14 items-center gap-4 border-b border-rule text-base text-soft transition-colors has-checked:text-fg",
+        disabled ? "cursor-default opacity-50" : "cursor-pointer hover:text-fg",
+      )}
+    >
+      <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={onSelect} className="peer sr-only" />
+      <span
+        aria-hidden
+        className="flex h-5 w-5 shrink-0 rotate-45 scale-[0.72] items-center justify-center border border-rule-strong peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent"
+      />
+      {children}
+    </label>
+  );
+}
+
 export function BookFlow(props: Props) {
   const t = useTranslations();
   const locale = useLocale() as "ja" | "en";
@@ -79,6 +119,8 @@ export function BookFlow(props: Props) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [stay, setStay] = useState(props.initial);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
+  /** 通常の時刻から動かす幅（分）。選んでいなければ入らない */
+  const [moved, setMoved] = useState<Partial<Record<StayTimeKind, number>>>({});
   const totalGuests = stay.adults + stay.children;
   const shared = useStay();
   const setSharedRange = shared?.setRange;
@@ -102,9 +144,15 @@ export function BookFlow(props: Props) {
   const selectedAddons = availableAddons
     .filter((a) => (addonQty[a.id] ?? 0) > 0)
     .map((a) => ({ addonId: a.id, quantity: addonQty[a.id] }));
+  const timeOffers = props.timeOffers.filter((o) => o.purposes.includes(stay.purpose));
+  const selectedTimes = timeOffers.flatMap((o) => {
+    const minutes = moved[o.kind];
+    return minutes ? [{ addonId: o.id, quantity: 1, minutes }] : [];
+  });
+  const selections = [...selectedAddons, ...selectedTimes];
 
   const today = useToday(props.today);
-  const quote = useQuote({ slug: props.slug, ...stay, addons: selectedAddons }, `${today} ${refusal ?? ""}`);
+  const quote = useQuote({ slug: props.slug, ...stay, addons: selections }, `${today} ${refusal ?? ""}`);
   const q = quote.data;
   const ready = Boolean(stay.checkIn && stay.checkOut);
   const closed = props.state === "closed";
@@ -122,6 +170,15 @@ export function BookFlow(props: Props) {
           : [...prev, ...Array.from({ length: totalGuests - prev.length }, () => emptyGuest(locale))],
     );
   }, [totalGuests, locale]);
+
+  // 日程を選び直して受けられなくなった時刻は、選択を外す（知らないうちに料金に戻らないように）
+  useEffect(() => {
+    if (!q?.ok) return;
+    setMoved((m) => ({
+      early_check_in: q.stayTimes.early_check_in ? m.early_check_in : undefined,
+      late_check_out: q.stayTimes.late_check_out ? m.late_check_out : undefined,
+    }));
+  }, [q]);
 
   // ここで選び直した日程・人数を、トップページなどの予約欄にも引き継ぐ
   useEffect(() => {
@@ -205,7 +262,7 @@ export function BookFlow(props: Props) {
           adults: stay.adults,
           children: stay.children,
           purpose: stay.purpose,
-          addons: selectedAddons,
+          addons: selections,
           locale,
           specialRequests: specialRequests.trim() || undefined,
           agreeTerms: true,
@@ -235,6 +292,12 @@ export function BookFlow(props: Props) {
         if (["unavailable", "min_nights", "max_nights", "no_check_in", "no_check_out", "past_date", "too_late"].includes(data.error)) {
           setRefusal(reason);
           setStep(1);
+        } else if (data.error === "stay_time_unavailable") {
+          // 前後に予約が入ったか、受付の設定が変わった。通常の時刻に戻し、選べる時刻を取り直す
+          setMoved({});
+          setRefusal(reason);
+          setStep(1);
+          router.refresh();
         } else setFormError(reason);
         return;
       }
@@ -409,28 +472,62 @@ export function BookFlow(props: Props) {
                     <legend className="h-sub">{t("booking.purpose")}</legend>
                     <div className="mt-5 border-t border-rule">
                       {(["stay", "studio", "showroom"] as const).map((p) => (
-                        <label
+                        <ChoiceRow
                           key={p}
-                          className="flex min-h-14 cursor-pointer items-center gap-4 border-b border-rule text-base text-soft transition-colors hover:text-fg has-checked:text-fg"
+                          name="purpose"
+                          value={p}
+                          checked={stay.purpose === p}
+                          onSelect={() => setStay((s) => ({ ...s, purpose: p }))}
                         >
-                          <input
-                            type="radio"
-                            name="purpose"
-                            value={p}
-                            checked={stay.purpose === p}
-                            onChange={() => setStay((s) => ({ ...s, purpose: p }))}
-                            className="peer sr-only"
-                          />
-                          <span
-                            aria-hidden
-                            className="flex h-5 w-5 shrink-0 rotate-45 scale-[0.72] items-center justify-center border border-rule-strong peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-accent"
-                          />
                           {t(`booking.purpose_${p}`)}
-                        </label>
+                        </ChoiceRow>
                       ))}
                     </div>
                   </fieldset>
                 </div>
+                {timeOffers.length ? (
+                  <section aria-labelledby="book-times">
+                    <h2 id="book-times" className="h-sub">
+                      {t("booking.timesTitle")}
+                    </h2>
+                    <div className="mt-5 grid gap-8 md:grid-cols-2 md:gap-10">
+                      {timeOffers.map((o) => {
+                        const early = o.kind === "early_check_in";
+                        const label = (time: string) => t(early ? "guide.from" : "guide.until", { time });
+                        const unavailable = ready && q?.ok === true && !q.stayTimes[o.kind];
+                        const current = unavailable ? 0 : (moved[o.kind] ?? 0);
+                        const choices = [{ minutes: 0, time: early ? props.times.checkIn : props.times.checkOut, price: null }, ...o.choices];
+                        return (
+                          <fieldset key={o.kind}>
+                            <legend className="label">{t(early ? "common.checkIn" : "common.checkOut")}</legend>
+                            <div className="mt-3 border-t border-rule">
+                              {choices.map((c) => (
+                                <ChoiceRow
+                                  key={c.minutes}
+                                  name={o.kind}
+                                  value={String(c.minutes)}
+                                  checked={current === c.minutes}
+                                  disabled={unavailable && c.minutes > 0}
+                                  onSelect={() => setMoved((m) => ({ ...m, [o.kind]: c.minutes || undefined }))}
+                                >
+                                  <span className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
+                                    <span className="tabular-nums">{label(c.time)}</span>
+                                    <span className="price text-[0.95rem] text-soft">
+                                      {c.price == null ? t("booking.timeStandard") : c.price === 0 ? t("booking.timeFree") : `+${formatJPY(c.price, locale)}`}
+                                    </span>
+                                  </span>
+                                </ChoiceRow>
+                              ))}
+                            </div>
+                            {unavailable ? (
+                              <p className="mt-3 text-[0.95rem] leading-6 text-soft">{t(early ? "booking.earlyUnavailable" : "booking.lateUnavailable")}</p>
+                            ) : null}
+                          </fieldset>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : null}
                 {props.addons.length ? (
                   <section aria-labelledby="book-addons">
                     <h2 id="book-addons" className="h-sub">

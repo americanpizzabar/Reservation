@@ -18,10 +18,12 @@ export type SeedMedia = {
 
 export type SeedAddon = {
   key: string;
+  kind?: "early_check_in" | "late_check_out";
+  maxMinutes?: number;
   nameJa: string;
   nameEn: string;
-  descriptionJa: string;
-  descriptionEn: string;
+  descriptionJa?: string;
+  descriptionEn?: string;
   price: number;
   pricingType: "per_stay" | "per_night" | "per_guest" | "per_unit";
   unitLabelJa?: string;
@@ -125,9 +127,9 @@ export const SEED_PROPERTIES: SeedProperty[] = [
       houseRulesJa: FUJI_HOUSE_RULES_JA,
       houseRulesEn: FUJI_HOUSE_RULES_EN,
       checkinGuideJa:
-        "玄関はスマートロックです。チェックイン当日になると、このページに暗証番号（PIN）が表示されます。15:00以降に暗証番号を入力してご入室ください。敷地内に無料駐車場が5台分ございます。",
+        "玄関はスマートロックです。チェックイン当日になると、このページに暗証番号（PIN）が表示されます。チェックイン時刻以降に暗証番号を入力してご入室ください。敷地内に無料駐車場が5台分ございます。",
       checkinGuideEn:
-        "The front door has a smart lock. Your PIN appears on this page on the day you arrive; enter it at the door from 15:00. There is free parking on site for 5 cars.",
+        "The front door has a smart lock. Your PIN appears on this page on the day you arrive; enter it at the door from your check-in time. There is free parking on site for 5 cars.",
       accessJa:
         "山中湖インターチェンジから車で約15分。新宿からは、高速バスで「山中湖平野」まで約2時間20分です。",
       accessEn:
@@ -156,20 +158,21 @@ export const SEED_PROPERTIES: SeedProperty[] = [
     addons: [
       {
         key: "early",
-        nameJa: "アーリーチェックイン（13:00〜）",
-        nameEn: "Early check-in (from 13:00)",
-        descriptionJa: "前日の予約状況により確定後にご案内します",
-        descriptionEn: "Confirmed after booking depending on the previous night",
+        // 時刻は、通常のチェックインからの幅で決まる（15:00 の2時間前 = 13:00）
+        kind: "early_check_in",
+        maxMinutes: 120,
+        nameJa: "アーリーチェックイン",
+        nameEn: "Early check-in",
         price: 11000,
         pricingType: "per_stay",
         purposes: ["stay", "studio"],
       },
       {
         key: "late",
-        nameJa: "レイトチェックアウト（〜13:00）",
-        nameEn: "Late check-out (until 13:00)",
-        descriptionJa: "ゆっくりとした朝をお過ごしいただけます",
-        descriptionEn: "Enjoy a slow morning",
+        kind: "late_check_out",
+        maxMinutes: 180,
+        nameJa: "レイトチェックアウト",
+        nameEn: "Late check-out",
         price: 11000,
         pricingType: "per_stay",
         purposes: ["stay", "studio"],

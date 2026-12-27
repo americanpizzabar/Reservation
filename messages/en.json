@@ -249,7 +249,9 @@
     "safety_cameras": "Security cameras are installed outside the house and at the entrance.",
     "faq": "Common questions",
     "license": "Licence and operator",
-    "checkInOut": "Check-in from {checkIn}, check-out by {checkOut}"
+    "checkInOut": "Check-in from {checkIn}, check-out by {checkOut}",
+    "earlyOffer": "When nobody is staying the night before, you can add early check-in from {time} as you book.",
+    "lateOffer": "When nobody arrives on the day you leave, you can add late check-out until {time} as you book."
   },
   "contact": {
     "title": "Contact",
@@ -402,7 +404,12 @@
     "registeringTitle": "Confirming your reservation",
     "registeringLead": "This is taking a little longer than usual. This page updates by itself, usually within 30 minutes. If we can't confirm your reservation, your card won't be charged.",
     "registeringEmail": "You can close this page. We'll also send the result to {email}.",
-    "priceChanged": "The total has changed from {before} to {after}, based on the latest rates. Please check it before you pay."
+    "priceChanged": "The total has changed from {before} to {after}, based on the latest rates. Please check it before you pay.",
+    "timesTitle": "Arrival and departure times",
+    "timeStandard": "Standard",
+    "timeFree": "Free",
+    "earlyUnavailable": "Early check-in isn't available for these dates.",
+    "lateUnavailable": "Late check-out isn't available for these dates."
   },
   "errors": {
     "invalid_dates": "Please select valid dates",
@@ -425,6 +432,7 @@
     "internal": "Something went wrong. Please try again later",
     "checkout_failed": "We could not prepare the payment. Please try again shortly",
     "invalid_json": "The request was malformed",
+    "stay_time_unavailable": "The check-in or check-out time you chose is no longer available, so we've returned it to the standard time. Please check your booking and continue",
     "too_late": "Bookings for this check-in date closed at 23:59 Japan time the day before. Please choose a later date",
     "booking_closed": "Direct booking isn't open right now. Please contact us about your stay",
     "max_nights": "Stays from this date can be up to {maxNights, plural, one {# night} other {# nights}}",

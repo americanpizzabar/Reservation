@@ -5,6 +5,7 @@ import { BookingError } from "@/lib/booking/service";
 import { isISODate } from "@/lib/dates";
 import { countUse } from "@/lib/limits";
 import { sign } from "@/lib/signing";
+import { MAX_WIDTH } from "@/lib/stay-times";
 
 /** API 共通ユーティリティ */
 export function jsonError(code: string, message: string, status = 400, details?: unknown): Response {
@@ -121,7 +122,11 @@ export const singleLine = (max: number) =>
 export const isoDateSchema = z.string().refine(isISODate, "YYYY-MM-DD");
 
 export const addonSelectionSchema = z.array(
-  z.object({ addonId: z.string().min(1).max(64), quantity: z.number().int().min(1).max(99) }),
+  z.object({
+    addonId: z.string().min(1).max(64),
+    quantity: z.number().int().min(1).max(99),
+    minutes: z.number().int().min(1).max(MAX_WIDTH).optional(),
+  }),
 ).max(30);
 
 export const stayRequestSchema = z.object({

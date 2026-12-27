@@ -2,8 +2,8 @@
  * データベーススキーマ（Turso / libSQL + Drizzle ORM）
  * 仕様書「5. データベース設計」をベースに、運用上必要な列を追加しています。
  */
-import { relations } from "drizzle-orm";
-import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { relations, sql } from "drizzle-orm";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Beds24Account, Beds24Settings, Beds24Status } from "@/lib/beds24/types";
 import type { CancellationPolicy } from "@/lib/cancellation";
 import type { PriceBreakdown } from "@/lib/pricing";
@@ -36,7 +36,9 @@ export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 export const PAYMENT_STATUSES = ["unpaid", "paid", "partially_refunded", "refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-export const ADDON_PRICING_TYPES = ["per_stay", "per_night", "per_guest", "per_unit"] as const;
+export const ADDON_PRICING_TYPES = ["per_stay", "per_night", "per_guest", "per_unit", "per_hour"] as const;
+/** extra：一般のオプション / それ以外：チェックイン・チェックアウト時刻の変更（物件ごとに1件ずつ） */
+export const ADDON_KINDS = ["extra", "early_check_in", "late_check_out"] as const;
 export type AddonPricingType = (typeof ADDON_PRICING_TYPES)[number];
 
 export const RATE_SOURCES = ["airbnb", "beds24", "mock", "live", "feed"] as const;
@@ -220,6 +222,9 @@ export const addons = sqliteTable(
     propertyId: text("property_id")
       .notNull()
       .references(() => properties.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ADDON_KINDS }).notNull().default("extra"),
+    /** アーリーチェックイン・レイトチェックアウトで、通常の時刻から動かせる幅の上限（分） */
+    maxMinutes: integer("max_minutes"),
     nameJa: text("name_ja").notNull(),
     nameEn: text("name_en").notNull(),
     descriptionJa: text("description_ja"),
@@ -234,7 +239,10 @@ export const addons = sqliteTable(
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [index("addons_property_idx").on(t.propertyId)],
+  (t) => [
+    index("addons_property_idx").on(t.propertyId),
+    uniqueIndex("addons_property_kind_uq").on(t.propertyId, t.kind).where(sql`${t.kind} <> 'extra'`),
+  ],
 );
 
 /* -------------------------------------------------------------------------- */
@@ -248,6 +256,9 @@ export type SelectedAddon = {
   unitPrice: number;
   quantity: number;
   total: number;
+  /** アーリーチェックイン・レイトチェックアウトのとき、その種類と、選んだ時刻 */
+  kind?: "early_check_in" | "late_check_out";
+  time?: string;
 };
 
 export const bookings = sqliteTable(
@@ -262,6 +273,9 @@ export const bookings = sqliteTable(
     purpose: text("purpose", { enum: BOOKING_PURPOSES }).notNull().default("stay"),
     checkIn: text("check_in").notNull(),
     checkOut: text("check_out").notNull(),
+    /** 予約したときの時刻（アーリーチェックイン・レイトチェックアウトを反映。あとで物件の時刻を変えても、この予約は変わらない） */
+    checkInTime: text("check_in_time"),
+    checkOutTime: text("check_out_time"),
     nights: integer("nights").notNull(),
     adults: integer("adults").notNull(),
     children: integer("children").notNull().default(0),
